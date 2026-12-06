@@ -6,7 +6,7 @@ import AnimatedTabs from "../components/ui/AnimatedTabs";
 import BorderBeam from "../components/ui/BorderBeam";
 
 const VIDEO_API = (
-  import.meta.env.VITE_VIDEO_API_URL || "http://localhost:8000"
+  import.meta.env.VITE_VIDEO_API_URL || "https://learnify-video.onrender.com"
 ).replace(/\/+$/, "");
 const MAX_VIDEO_MB = Number(import.meta.env.VITE_MAX_VIDEO_MB || 20);
 
