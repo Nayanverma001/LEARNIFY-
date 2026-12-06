@@ -15,13 +15,21 @@ import {
 } from "../../backend/lib/teaching-engine.js";
 import { sendError, setCors } from "../_utils.js";
 
+const VIDEO_SERVICE_URL = (
+  process.env.VIDEO_SERVICE_URL ||
+  process.env.VITE_VIDEO_API_URL ||
+  (process.env.VERCEL ? "" : "http://127.0.0.1:8000")
+).replace(/\/+$/, "");
+
 // Call the Python math solver
 async function callMathSolver(expression) {
+  if (!VIDEO_SERVICE_URL) return { success: false };
   try {
-    const res = await fetch("http://127.0.0.1:8000/api/math/solve", {
+    const res = await fetch(`${VIDEO_SERVICE_URL}/api/math/solve`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "solve_equation", expression })
+      body: JSON.stringify({ type: "solve_equation", expression }),
+      signal: AbortSignal.timeout(8000),
     });
     return await res.json();
   } catch (err) {
@@ -32,11 +40,13 @@ async function callMathSolver(expression) {
 
 // Call the Python visual engine
 async function callVisualEngine(spec) {
+  if (!VIDEO_SERVICE_URL) return { success: false };
   try {
-    const res = await fetch("http://127.0.0.1:8000/api/visual/render", {
+    const res = await fetch(`${VIDEO_SERVICE_URL}/api/visual/render`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(spec)
+      body: JSON.stringify(spec),
+      signal: AbortSignal.timeout(8000),
     });
     return await res.json();
   } catch (err) {

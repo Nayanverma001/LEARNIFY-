@@ -72,23 +72,31 @@ export default async function handler(req, res) {
 
     let text;
     try {
-      // Try using the robust Python video-service for extraction first (supports OCR via marker-pdf).
-      try {
-        const formData = new FormData();
-        const blob = new Blob([req.file.buffer], { type: req.file.mimetype });
-        formData.append("file", blob, req.file.originalname);
-        
-        const extractRes = await fetch((process.env.VITE_VIDEO_API_URL || "http://127.0.0.1:8000") + "/api/extract", {
-          method: "POST",
-          body: formData,
-          signal: AbortSignal.timeout(120000) // 2 min timeout for heavy OCR
-        });
-        if (extractRes.ok) {
-          const result = await extractRes.json();
-          if (result.text) text = normalizeExtractedText(result.text);
+      // Try using the Python video-service for extraction first (supports OCR via marker-pdf) if configured.
+      const videoServiceUrl = (
+        process.env.VIDEO_SERVICE_URL ||
+        process.env.VITE_VIDEO_API_URL ||
+        (process.env.VERCEL ? "" : "http://127.0.0.1:8000")
+      ).replace(/\/+$/, "");
+
+      if (videoServiceUrl) {
+        try {
+          const formData = new FormData();
+          const blob = new Blob([req.file.buffer], { type: req.file.mimetype });
+          formData.append("file", blob, req.file.originalname);
+
+          const extractRes = await fetch(`${videoServiceUrl}/api/extract`, {
+            method: "POST",
+            body: formData,
+            signal: AbortSignal.timeout(120000) // 2 min timeout for heavy OCR
+          });
+          if (extractRes.ok) {
+            const result = await extractRes.json();
+            if (result.text) text = normalizeExtractedText(result.text);
+          }
+        } catch (ocrError) {
+          console.warn("Python extract service unavailable, falling back to local JS extraction", ocrError);
         }
-      } catch (ocrError) {
-        console.warn("Python extract service unavailable, falling back to local JS extraction", ocrError);
       }
       
       // Fallback to local JS extraction if Python service failed or returned empty text
