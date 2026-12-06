@@ -18,7 +18,7 @@ import { sendError, setCors } from "../_utils.js";
 const VIDEO_SERVICE_URL = (
   process.env.VIDEO_SERVICE_URL ||
   process.env.VITE_VIDEO_API_URL ||
-  (process.env.VERCEL ? "" : "http://127.0.0.1:8000")
+  ""
 ).replace(/\/+$/, "");
 
 // Call the Python math solver

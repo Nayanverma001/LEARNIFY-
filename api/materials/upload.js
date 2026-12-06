@@ -76,7 +76,7 @@ export default async function handler(req, res) {
       const videoServiceUrl = (
         process.env.VIDEO_SERVICE_URL ||
         process.env.VITE_VIDEO_API_URL ||
-        (process.env.VERCEL ? "" : "http://127.0.0.1:8000")
+        ""
       ).replace(/\/+$/, "");
 
       if (videoServiceUrl) {
