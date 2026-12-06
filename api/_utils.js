@@ -13,14 +13,13 @@ function resolveOrigin(req) {
 
   const requestOrigin = (req?.headers?.origin || "").replace(/\/+$/, "");
 
-  if (configured.length === 0) return "*";
+  if (configured.length === 0) return requestOrigin || "*";
   if (requestOrigin && configured.includes(requestOrigin)) return requestOrigin;
-  
-  // Allow all localhost / 127.0.0.1 origins and cloudflare tunnels for local dev
-  if (requestOrigin && (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(requestOrigin) || requestOrigin.endsWith('.trycloudflare.com'))) {
+
+  if (!process.env.VERCEL && requestOrigin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(requestOrigin)) {
     return requestOrigin;
   }
-  
+
   return configured[0];
 }
 
@@ -29,9 +28,18 @@ export function setCors(res, req) {
   res.setHeader("Vary", "Origin");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
 }
 
 export function sendError(res, error) {
   console.error(error);
-  return res.status(error.statusCode || 500).json({ message: error.message || 'Server error' });
+  const status = error?.statusCode || error?.status || 500;
+  const isProd = process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
+  const message =
+    status >= 500 && isProd
+      ? "Internal server error"
+      : error?.message || "Server error";
+  return res.status(status).json({ message });
 }

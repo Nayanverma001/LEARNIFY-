@@ -1,9 +1,12 @@
 import os
+import re
 import sys
+import time
 import uuid
 import asyncio
+from collections import defaultdict
 from pathlib import Path
-from threading import Thread
+from threading import Lock, Thread
 
 from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -77,11 +80,58 @@ if not allowed_origins:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_origin_regex=r"https://.*\.vercel\.app$|https://.*\.trycloudflare\.com$",
+    allow_origin_regex=r"https://learnify-.*\.vercel\.app$",
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
+
+
+_RATE_LIMIT_BUCKETS = defaultdict(list)
+_RATE_LIMIT_LOCK = Lock()
+_JOB_ID_RE = re.compile(r"^[a-f0-9]{12,64}$")
+MAX_TEXT_CHARS = int(os.environ.get("MAX_TEXT_CHARS", "200000"))
+
+
+def _get_client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _enforce_rate_limit(request: Request, bucket_prefix: str, max_requests: int, window_seconds: int):
+    now = time.time()
+    key = f"{bucket_prefix}:{_get_client_ip(request)}"
+    with _RATE_LIMIT_LOCK:
+        timestamps = [t for t in _RATE_LIMIT_BUCKETS[key] if t > now - window_seconds]
+        if len(timestamps) >= max_requests:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many requests. Please wait a few minutes and try again.",
+            )
+        timestamps.append(now)
+        _RATE_LIMIT_BUCKETS[key] = timestamps
+
+
+def _safe_job_dir(job_id: str) -> Path:
+    if not _JOB_ID_RE.match(job_id or ""):
+        raise HTTPException(status_code=400, detail="Invalid job ID format.")
+    base = JOBS_DIR.resolve()
+    target = (base / job_id).resolve()
+    if target == base or base not in target.parents:
+        raise HTTPException(status_code=400, detail="Invalid job path.")
+    return target
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    return response
 
 
 @app.on_event("startup")
@@ -268,6 +318,7 @@ async def render_visual_endpoint(request: Request):
 
 @app.post("/api/video/jobs")
 async def create_video_job(
+    request: Request,
     file: UploadFile = None,
     text: str = Form(None),
     language: str = Form("English"),
@@ -277,14 +328,22 @@ async def create_video_job(
     voice: str = Form("default"),
     pace: str = Form("1.0"),
 ):
+    _enforce_rate_limit(request, "video_job", max_requests=15, window_seconds=600)
+
     if not file and not text:
         raise HTTPException(
             status_code=400,
             detail="You must provide either a file or text.",
         )
 
+    if text and len(text) > MAX_TEXT_CHARS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Text is too long. Maximum length is {MAX_TEXT_CHARS} characters.",
+        )
+
     job_id = uuid.uuid4().hex
-    job_dir = JOBS_DIR / job_id
+    job_dir = _safe_job_dir(job_id)
     job_dir.mkdir(parents=True, exist_ok=True)
 
     if file:
@@ -301,8 +360,7 @@ async def create_video_job(
                 status_code=400,
                 detail=f"File is too large. Maximum size is {MAX_FILE_MB} MB.",
             )
-        safe_filename = Path(filename).name
-        input_path = job_dir / safe_filename
+        input_path = job_dir / f"upload{extension}"
         input_path.write_bytes(file_data)
     else:
         # Use provided text directly
@@ -349,7 +407,7 @@ async def create_video_job(
 @app.get("/api/video/jobs/{job_id}")
 def get_job_status(job_id: str):
 
-    job_dir = JOBS_DIR / job_id
+    job_dir = _safe_job_dir(job_id)
 
     if not job_dir.exists():
         raise HTTPException(
@@ -387,11 +445,7 @@ def get_job_status(job_id: str):
 @app.get("/api/video/jobs/{job_id}/video")
 def get_video(job_id: str):
 
-    video_path = (
-        JOBS_DIR /
-        job_id /
-        "output.mp4"
-    )
+    video_path = _safe_job_dir(job_id) / "output.mp4"
 
     if not video_path.exists():
         raise HTTPException(
@@ -415,7 +469,8 @@ def get_video(job_id: str):
 # --------------------------------------------------
 
 @app.post("/api/extract")
-async def extract_text(file: UploadFile = File(...)):
+async def extract_text(request: Request, file: UploadFile = File(...)):
+    _enforce_rate_limit(request, "extract", max_requests=25, window_seconds=600)
     filename = file.filename or "uploaded_file"
     extension = Path(filename).suffix.lower()
     
@@ -437,7 +492,7 @@ async def extract_text(file: UploadFile = File(...)):
     temp_dir.mkdir(parents=True, exist_ok=True)
     
     try:
-        temp_path = temp_dir / Path(filename).name
+        temp_path = temp_dir / f"upload{extension}"
         temp_path.write_bytes(file_data)
         
         from extract import extract_document

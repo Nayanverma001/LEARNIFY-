@@ -3,6 +3,7 @@ import express from "express";
 import cors from "cors";
 import mongoose from "mongoose";
 import { getAIProviderStatus } from "./lib/local-ai.js";
+import { createRateLimiter } from "./lib/rate-limit.js";
 
 import registerHandler from "../api/auth/register.js";
 import loginHandler from "../api/auth/login.js";
@@ -19,6 +20,20 @@ import tutorHandler from "../api/tutor/ask.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+  next();
+});
 
 // FRONTEND_URL supports one or more comma-separated origins, e.g.
 // "https://learnify-ai.vercel.app,https://learnify.app". Trailing slashes
@@ -60,8 +75,8 @@ app.use(
       if (!origin) return callback(null, true);
       const normalized = origin.replace(/\/+$/, "");
       if (allowedOrigins.includes(normalized) || allowedOrigins.includes("*")) return callback(null, true);
-      // In local dev, allow all localhost / 127.0.0.1, local network origins, and Cloudflare tunnels
-      if (/^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+|172\.\d+\.\d+\.\d+)(:\d+)?$/.test(normalized) || normalized.endsWith('.trycloudflare.com')) {
+      // In non-Vercel local dev, allow localhost / 127.0.0.1 origins
+      if (!process.env.VERCEL && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(normalized)) {
         return callback(null, true);
       }
       console.warn(`⚠️  Blocked CORS request from origin: ${origin}`);
@@ -107,18 +122,40 @@ const runHandler = (handler, mapQuery) => async (req, res, next) => {
   }
 };
 
+const apiLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 120,
+  keyPrefix: "api",
+});
+const authLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  keyPrefix: "auth",
+  message: "Too many authentication attempts. Please try again in 15 minutes.",
+});
+const aiLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 40,
+  keyPrefix: "ai",
+  message: "Too many AI/upload requests. Please wait a few minutes and try again.",
+});
+
+app.use("/api", apiLimiter);
+
 // Authentication
-app.all("/api/auth/register", runHandler(registerHandler));
-app.all("/api/auth/login", runHandler(loginHandler));
+app.all("/api/auth/register", authLimiter, runHandler(registerHandler));
+app.all("/api/auth/login", authLimiter, runHandler(loginHandler));
 
 // Materials
 app.all("/api/materials", runHandler(materialsHandler));
 app.all(
   "/api/materials/upload",
+  aiLimiter,
   runHandler(uploadMaterialHandler)
 );
 app.all(
   "/api/materials/research",
+  aiLimiter,
   runHandler(researchMaterialHandler)
 );
 app.all(
@@ -131,6 +168,7 @@ app.all(
 // Lessons
 app.all(
   "/api/lessons/generate",
+  aiLimiter,
   runHandler(generateLessonHandler)
 );
 app.all(
@@ -151,7 +189,7 @@ app.all(
 app.all("/api/quiz/submit", runHandler(submitQuizHandler));
 
 // AI Tutor
-app.all("/api/tutor/ask", runHandler(tutorHandler));
+app.all("/api/tutor/ask", aiLimiter, runHandler(tutorHandler));
 
 // 404 handler
 app.use((req, res) => {
@@ -169,9 +207,16 @@ app.use((err, req, res, next) => {
     return next(err);
   }
 
-  res.status(err.statusCode || err.status || 500).json({
+  const status = err.statusCode || err.status || 500;
+  const isProd = process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
+  const message =
+    status >= 500 && isProd
+      ? "Internal Server Error"
+      : err.message || "Internal Server Error";
+
+  res.status(status).json({
     success: false,
-    message: err.message || "Internal Server Error",
+    message,
   });
 });
 
