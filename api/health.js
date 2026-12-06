@@ -1,4 +1,5 @@
 import { setCors } from "./_utils.js";
+import { getAIProviderStatus } from "../backend/lib/local-ai.js";
 
 export default function handler(req, res) {
   setCors(res, req);
@@ -11,7 +12,7 @@ export default function handler(req, res) {
     success: true,
     service: "learnify-ai-api",
     databaseConfigured: Boolean(process.env.MONGODB_URI),
-    ollamaConfigured: Boolean(process.env.OLLAMA_HOST),
+    aiProviders: getAIProviderStatus(),
     offlineFallbackEnabled:
       !["0", "false", "no", "off"].includes(
         String(process.env.ENABLE_OFFLINE_FALLBACK ?? "true").toLowerCase()

@@ -11,9 +11,10 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 
-# Optional: point at an Ollama server for model-written narration.
-# export OLLAMA_HOST=http://127.0.0.1:11434
-# export LOCAL_LLM_MODEL=qwen2.5:7b
+# Configure at least one AI provider for model-written narration:
+# export GEMINI_API_KEY=...
+# export GROQ_API_KEY=...
+# export OPENROUTER_API_KEY=...
 uvicorn server:app --host 0.0.0.0 --port 8000
 ```
 
@@ -27,8 +28,7 @@ The React app expects:
 
 Deploy this folder to a Python-friendly service such as Render or Railway. Set:
 
-- OLLAMA_HOST (optional; defaults to http://127.0.0.1:11434)
-- LOCAL_LLM_MODEL (optional; defaults to qwen2.5:7b)
+- GEMINI_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY (or CUSTOM_AI_BASE_URL)
 - ENABLE_OFFLINE_FALLBACK (optional; defaults to true)
 - FRONTEND_URL
 - MAX_FILE_MB

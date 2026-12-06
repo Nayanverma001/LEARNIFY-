@@ -90,7 +90,7 @@ export function createOfflineLesson(topic, text) {
 export function createOfflineTutorAnswer(question, text) {
   const excerpt = cleanText(text).slice(0, 1200);
   return [
-    "Offline AI mode is active because the Ollama model is not reachable.",
+    "Offline AI mode is active because no AI provider is currently reachable.",
     `I could not generate a model-written answer to: “${cleanText(question)}”`,
     excerpt
       ? `Here is the most relevant available excerpt from your material: ${excerpt}`
@@ -111,7 +111,7 @@ export function createOfflineTutorLesson(question, text, sources = []) {
     type: "structured-lesson",
     title: titleFrom(question, "Lesson from your material"),
     overview:
-      "Ollama was unavailable, so this lesson is a grounded study guide assembled from the readable text in your uploaded material.",
+      "AI providers were unavailable, so this lesson is a grounded study guide assembled from the readable text in your uploaded material.",
     learningObjectives: [
       "Identify the main ideas present in the uploaded material.",
       "Explain each idea in your own words using the source examples.",
@@ -144,7 +144,7 @@ export function createOfflineTutorLesson(question, text, sources = []) {
     })),
     sourceSections: sources.map((sourceItem) => sourceItem.id),
     sources,
-    studyPlan: ["Ask Ollama-powered follow-up questions after starting the local model."],
+    studyPlan: ["Ask AI-powered follow-up questions once an AI provider key is configured."],
     question: cleanText(question),
   };
 }

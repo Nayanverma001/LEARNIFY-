@@ -6,8 +6,7 @@ const API_URL = (
 
 const api = axios.create({
   baseURL: API_URL,
-  // Topic and lesson generation can legitimately take several minutes when
-  // Ollama is cold-starting a local model.
+  // Topic and lesson generation can take a while for large documents.
   timeout: Number(import.meta.env.VITE_API_TIMEOUT_MS || 300000),
 });
 

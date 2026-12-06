@@ -1,41 +1,29 @@
-// Talks to an Ollama server over HTTP instead of spawning the `ollama`
-// CLI as a child process. Vercel serverless functions run in short-lived,
-// stateless containers with no Ollama binary installed and no way to run
-// a local LLM in-process, so `spawn("ollama", ...)` always fails there
-// ("Could not start Ollama"). Ollama has always exposed this same
-// functionality over HTTP (this is what the CLI itself calls under the
-// hood), so pointing at a remote Ollama instance via OLLAMA_HOST fixes
-// this without changing anything about how you run Ollama locally.
+// Unified, independent multi-provider AI Gateway for Learnify AI.
+// Removes the local Ollama server dependency so the backend runs
+// seamlessly on Vercel, Render, or any local machine without a local
+// LLM daemon.
 //
-// Local dev: leave OLLAMA_HOST unset, run `ollama serve` (or just
-// `ollama run <model>` once, which starts the server for you), and it
-// defaults to http://127.0.0.1:11434 exactly like before.
-//
-// Production on Vercel: install Ollama on a small always-on VPS (a $5-6/mo
-// box with 8-16GB RAM is enough for a 7B/8B quantized model), run
-// `ollama serve`, expose port 11434 (behind a firewall / reverse proxy
-// with auth if it's public), and set OLLAMA_HOST=http://YOUR_SERVER_IP:11434
-// as a Vercel environment variable.
+// Provider fallback order (tries each configured provider in sequence):
+//   1. Google Gemini        (GEMINI_API_KEY)
+//   2. Groq                 (GROQ_API_KEY)
+//   3. OpenRouter           (OPENROUTER_API_KEY)
+//   4. Custom OpenAI-compat (CUSTOM_AI_BASE_URL, optional CUSTOM_AI_API_KEY)
 
-const OLLAMA_HOST = (process.env.OLLAMA_HOST || "http://127.0.0.1:11434").replace(/\/+$/, "");
-// Support both names so existing .env files keep working while new
-// deployments can use the clearer OLLAMA_MODEL name.
-const MODEL =
-  process.env.OLLAMA_MODEL || process.env.LOCAL_LLM_MODEL || "qwen2.5:7b";
-const TIMEOUT_MS = Number(process.env.LOCAL_LLM_TIMEOUT_MS || 60000);
+const TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || process.env.LOCAL_LLM_TIMEOUT_MS || 60000);
 
 async function callGemini(prompt, isJson = true) {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) return null;
-  const preferredModel = process.env.GEMINI_MODEL;
+  const preferredModel = (process.env.GEMINI_MODEL || "").trim();
   const candidateModels = [
-    ...(preferredModel ? [preferredModel] : []),
-    "gemini-3.6-flash",
-    "gemini-flash-latest",
-    "gemini-3-flash-preview",
-    "gemini-3.1-flash-lite-preview",
-    "gemini-pro-latest",
-    "gemini-flash-lite-latest"
+    ...new Set(
+      [
+        preferredModel,
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-1.5-flash",
+      ].filter(Boolean)
+    ),
   ];
 
   let lastError = null;
@@ -53,8 +41,9 @@ async function callGemini(prompt, isJson = true) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: genConfig
-          })
+            generationConfig: genConfig,
+          }),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
         });
         if (res.ok) {
           const data = await res.json();
@@ -62,7 +51,9 @@ async function callGemini(prompt, isJson = true) {
           if (text) return text.trim();
         } else {
           const errText = await res.text().catch(() => "");
-          lastError = new Error(`Gemini (${model} ${ver}) failed (${res.status}): ${errText.slice(0, 200)}`);
+          lastError = new Error(
+            `Gemini (${model} ${ver}) failed (${res.status}): ${errText.slice(0, 200)}`
+          );
         }
       } catch (err) {
         lastError = err;
@@ -73,84 +64,120 @@ async function callGemini(prompt, isJson = true) {
   return null;
 }
 
-async function callGroq(prompt) {
-  const apiKey = (process.env.GROQ_API_KEY || "").trim();
-  if (!apiKey) return null;
-  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+async function callOpenAICompatible({ name, url, apiKey, model, prompt, isJson = false, extraHeaders = {} }) {
+  const headers = {
+    "Content-Type": "application/json",
+    ...extraHeaders,
+  };
+  if (apiKey) {
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+
+  const body = {
+    model,
+    messages: [{ role: "user", content: prompt }],
+    temperature: 0.35,
+  };
+  if (isJson) {
+    body.response_format = { type: "json_object" };
+  }
+
+  const res = await fetch(url, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: "user", content: prompt }],
-      temperature: 0.35
-    })
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
-    throw new Error(`Groq request failed (${res.status}): ${errText.slice(0, 300)}`);
+    throw new Error(`${name} request failed (${res.status}): ${errText.slice(0, 300)}`);
   }
   const data = await res.json();
   return (data?.choices?.[0]?.message?.content || "").trim();
 }
 
-async function callOllama(prompt) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+async function callGroq(prompt, isJson = false) {
+  const apiKey = (process.env.GROQ_API_KEY || "").trim();
+  if (!apiKey) return null;
+  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+  return callOpenAICompatible({
+    name: "Groq",
+    url: "https://api.groq.com/openai/v1/chat/completions",
+    apiKey,
+    model,
+    prompt,
+    isJson,
+  });
+}
 
-  let response;
-  try {
-    response = await fetch(`${OLLAMA_HOST}/api/generate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: MODEL,
-        prompt,
-        stream: false,
-      }),
-      signal: controller.signal,
-    });
-  } catch (err) {
-    if (err.name === "AbortError") {
-      throw new Error(`Local LLM timed out after ${TIMEOUT_MS / 1000}s`);
-    }
-    throw new Error(
-      `Could not reach AI provider or Ollama. ${err.message}`
-    );
-  } finally {
-    clearTimeout(timer);
-  }
+async function callOpenRouter(prompt, isJson = false) {
+  const apiKey = (process.env.OPENROUTER_API_KEY || "").trim();
+  if (!apiKey) return null;
+  const model = process.env.OPENROUTER_MODEL || "meta-llama/llama-3.3-70b-instruct:free";
+  return callOpenAICompatible({
+    name: "OpenRouter",
+    url: "https://openrouter.ai/api/v1/chat/completions",
+    apiKey,
+    model,
+    prompt,
+    isJson,
+    extraHeaders: {
+      "HTTP-Referer": process.env.FRONTEND_URL || "https://learnify-ai.app",
+      "X-Title": "Learnify AI",
+    },
+  });
+}
 
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    throw new Error(`Ollama request failed (${response.status}). ${body.slice(0, 500)}`);
-  }
+async function callCustomAI(prompt, isJson = false) {
+  const baseUrl = (process.env.CUSTOM_AI_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (!baseUrl) return null;
+  const apiKey = (process.env.CUSTOM_AI_API_KEY || "").trim();
+  const model = process.env.CUSTOM_AI_MODEL || "default";
+  const url = baseUrl.endsWith("/chat/completions") ? baseUrl : `${baseUrl}/chat/completions`;
+  return callOpenAICompatible({
+    name: "CustomAI",
+    url,
+    apiKey,
+    model,
+    prompt,
+    isJson,
+  });
+}
 
-  const data = await response.json();
-  return (data.response || "").trim();
+export function getAIProviderStatus() {
+  return {
+    gemini: Boolean((process.env.GEMINI_API_KEY || "").trim()),
+    groq: Boolean((process.env.GROQ_API_KEY || "").trim()),
+    openrouter: Boolean((process.env.OPENROUTER_API_KEY || "").trim()),
+    custom: Boolean((process.env.CUSTOM_AI_BASE_URL || "").trim()),
+  };
 }
 
 async function callAI(prompt, isJson = false) {
-  if (process.env.GEMINI_API_KEY) {
+  const providers = [
+    { name: "Gemini", fn: () => callGemini(prompt, isJson) },
+    { name: "Groq", fn: () => callGroq(prompt, isJson) },
+    { name: "OpenRouter", fn: () => callOpenRouter(prompt, isJson) },
+    { name: "CustomAI", fn: () => callCustomAI(prompt, isJson) },
+  ];
+
+  const errors = [];
+  for (const provider of providers) {
     try {
-      const res = await callGemini(prompt, isJson);
+      const res = await provider.fn();
       if (res) return res;
     } catch (e) {
-      console.warn("[AI] Gemini failed, attempting fallback:", e.message);
+      console.warn(`[AI] ${provider.name} failed, attempting next provider:`, e.message);
+      errors.push(`${provider.name}: ${e.message}`);
     }
   }
-  if (process.env.GROQ_API_KEY) {
-    try {
-      const res = await callGroq(prompt);
-      if (res) return res;
-    } catch (e) {
-      console.warn("[AI] Groq failed, attempting fallback:", e.message);
-    }
+
+  if (errors.length > 0) {
+    throw new Error(`All configured AI providers failed. ${errors.join(" | ")}`);
   }
-  return callOllama(prompt);
+  throw new Error(
+    "No AI provider configured. Set GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, or CUSTOM_AI_BASE_URL."
+  );
 }
 
 function stripCodeFences(text) {
