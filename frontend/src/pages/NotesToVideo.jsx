@@ -38,7 +38,7 @@ export default function NotesToVideo() {
   const seekToScene = (startTime) => {
     if (videoRef.current && typeof startTime === "number") {
       videoRef.current.currentTime = startTime;
-      videoRef.current.play().catch(() => {});
+      videoRef.current.play().catch(() => { });
     }
   };
 
@@ -78,7 +78,7 @@ export default function NotesToVideo() {
               setMetadata(parsed.metadata || null);
               setMessage(parsed.message || "Restored your saved video!");
             }
-          } catch (e) {}
+          } catch (e) { }
         }
       })
       .catch((err) => {
@@ -111,10 +111,13 @@ export default function NotesToVideo() {
   const pollJob = (id, targetDocId) => {
     if (timer.current) clearInterval(timer.current);
 
+    let consecutiveFailures = 0;
+
     const check = async () => {
       try {
         const res = await fetch(`${VIDEO_API}/api/video/jobs/${id}`);
         const data = await res.json();
+        consecutiveFailures = 0;
 
         if (!res.ok) {
           throw new Error(data.detail || "Could not check video status.");
@@ -154,6 +157,11 @@ export default function NotesToVideo() {
           setMessage(data.message || "Video generation failed.");
         }
       } catch (err) {
+        consecutiveFailures += 1;
+        if (consecutiveFailures < 6) {
+          setMessage("Reconnecting to video studio...");
+          return;
+        }
         if (timer.current) clearInterval(timer.current);
         setLoading(false);
         setStatus("error");
@@ -456,8 +464,8 @@ export default function NotesToVideo() {
                 {status === "done"
                   ? "Video Generated Successfully!"
                   : status === "error"
-                  ? "Generation Error"
-                  : "Status Update"}
+                    ? "Generation Error"
+                    : "Status Update"}
               </strong>
               <div style={{ marginTop: 4 }}>{message}</div>
               {jobId && (
@@ -917,8 +925,8 @@ export default function NotesToVideo() {
                                 {selected === q.answerIndex
                                   ? "✓ Correct Answer!"
                                   : `Incorrect. The correct answer is Option ${String.fromCharCode(
-                                      65 + q.answerIndex
-                                    )}.`}
+                                    65 + q.answerIndex
+                                  )}.`}
                               </strong>
                               <p
                                 style={{

@@ -764,10 +764,10 @@ def _render_scene(scene: dict, progress: float = 1.0) -> Image.Image:
     return canvas
 
 
-def generate_visual_frames(title, scene, output_dir, duration=6.0, fps=16):
+def generate_visual_frames(title, scene, output_dir, duration=6.0, fps=8):
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
-    count = max(16, min(160, int(duration * fps)))
+    count = max(12, min(48, int(duration * fps)))
     paths = []
     for i in range(count):
         p = (i + 1) / count
