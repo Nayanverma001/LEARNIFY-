@@ -10,7 +10,8 @@ import mongoose from "mongoose";
 let connectionPromise = null;
 
 export default async function connectDB() {
-  if (!process.env.MONGODB_URI) {
+  const uri = (process.env.MONGODB_URI || "").trim().replace(/^["']|["']$/g, "");
+  if (!uri) {
     throw Object.assign(
       new Error("Server misconfiguration: MONGODB_URI is not set."),
       { statusCode: 500 }
@@ -21,7 +22,7 @@ export default async function connectDB() {
 
   if (!connectionPromise) {
     connectionPromise = mongoose
-      .connect(process.env.MONGODB_URI, {
+      .connect(uri, {
         serverSelectionTimeoutMS: 8000,
       })
       .catch((err) => {
