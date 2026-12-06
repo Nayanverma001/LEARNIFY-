@@ -186,7 +186,7 @@ const startServer = async () => {
     if (!process.env.JWT_SECRET) {
       throw new Error(
         "JWT_SECRET is not configured. Set it in Render → Environment " +
-          "(any long random string works)."
+        "(any long random string works)."
       );
     }
 
@@ -211,6 +211,8 @@ const startServer = async () => {
   }
 };
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
 
 export default app;

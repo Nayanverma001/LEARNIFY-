@@ -23,3 +23,5 @@ video-service/videos/
 frontend/.env
 backend/.env
 !.env.example
+.vercel
+.env*

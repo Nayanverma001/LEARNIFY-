@@ -1,0 +1,8 @@
+video-service/
+scripts/
+reference_examples/
+eval_results.json
+.env
+frontend/.env
+node_modules/
+frontend/node_modules/
