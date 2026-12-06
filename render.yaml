@@ -1,20 +1,29 @@
 services:
-  # 1. Learnify Video Generator Service (FastAPI + FFmpeg + Edge-TTS)
+  # 1. Learnify Video Generator Service (Python FastAPI + MoviePy/imageio-ffmpeg + Edge-TTS)
   - type: web
     name: learnify-video-service
-    env: docker
-    dockerfilePath: video-service/Dockerfile
-    dockerContext: video-service
+    env: python
+    rootDir: video-service
     plan: free
     region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
-      - key: PORT
-        value: 8000
+      - key: PYTHON_VERSION
+        value: 3.11.9
       - key: FRONTEND_URL
+        value: https://learnify-ai-rho.vercel.app
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
         sync: false
       - key: TTS_PROVIDER
         value: edge-tts
+      - key: ENABLE_OFFLINE_FALLBACK
+        value: "true"
       - key: MAX_FILE_MB
         value: "25"
 
