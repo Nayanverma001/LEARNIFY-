@@ -744,13 +744,30 @@ def _render_scene(scene: dict, progress: float = 1.0) -> Image.Image:
 
         canvas.paste(avatar_resized, (avatar_x, avatar_y), mask)
 
+    # 5. KINETIC SUBTITLE BAR & SCENE PROGRESS (motion-skills synced captions)
+    narration = str(scene.get("narration", "") or "").strip()
+    if narration:
+        words = narration.split()
+        if words:
+            chunk_size = 9
+            chunks = [" ".join(words[i:i + chunk_size]) for i in range(0, len(words), chunk_size)]
+            active_idx = min(len(chunks) - 1, int(progress * len(chunks)))
+            caption = chunks[active_idx]
+            cap_x, cap_y, cap_w, cap_h = 40, 668, 860, 42
+            draw.rounded_rectangle((cap_x, cap_y, cap_x + cap_w, cap_y + cap_h), radius=10, fill=(10, 14, 30), outline=GLOW_CYAN, width=1)
+            # Progress accent line at top of caption bar
+            eased_p = 1 - pow(1 - min(1.0, max(0.0, progress)), 3)
+            fill_w = max(8, int((cap_w - 4) * eased_p))
+            draw.rounded_rectangle((cap_x + 2, cap_y + 2, cap_x + 2 + fill_w, cap_y + 5), radius=2, fill=GLOW_CYAN)
+            draw.text((cap_x + 18, cap_y + 13), textwrap.shorten(caption, width=84, placeholder='…'), font=fonts['body_bold'], fill=TEXT_WHITE)
+
     return canvas
 
 
-def generate_visual_frames(title, scene, output_dir, duration=6.0, fps=10):
+def generate_visual_frames(title, scene, output_dir, duration=6.0, fps=16):
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
-    count = max(10, min(75, int(duration * fps)))
+    count = max(16, min(160, int(duration * fps)))
     paths = []
     for i in range(count):
         p = (i + 1) / count

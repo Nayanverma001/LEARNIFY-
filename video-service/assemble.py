@@ -23,7 +23,14 @@ def make_animated_scene_clip(frames_dir, audio_path, scene=None, duration=None):
 
 
 def assemble_video(slide_clips, output_path):
-    final=concatenate_videoclips(slide_clips,method='compose')
+    if len(slide_clips) > 1 and all((getattr(c, "duration", 0) or 0) > 1.0 for c in slide_clips):
+        fade = 0.35
+        transitioned = [slide_clips[0]]
+        for clip in slide_clips[1:]:
+            transitioned.append(clip.crossfadein(fade))
+        final = concatenate_videoclips(transitioned, method='compose', padding=-fade)
+    else:
+        final = concatenate_videoclips(slide_clips, method='compose')
     output=Path(output_path); temp_audio=output.with_name(f'{output.stem}_temp_audio.mp4')
     try:
         final.write_videofile(str(output),fps=24,codec='libx264',audio_codec='aac',temp_audiofile=str(temp_audio),remove_temp=False,logger=None)

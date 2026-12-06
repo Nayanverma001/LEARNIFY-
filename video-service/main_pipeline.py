@@ -69,7 +69,7 @@ def run_pipeline(input_path: str, job_dir: str, options=None):
         scene["duration"] = round(audio_dur, 2)
         current_time += audio_dur
 
-        generate_visual_frames((scene or {}).get('title', 'Learnify'), scene or {}, str(frames_dir), audio_dur, fps=10)
+        generate_visual_frames((scene or {}).get('title', 'Learnify'), scene or {}, str(frames_dir), audio_dur, fps=16)
         print(f"[VIDEO] 3D Teacher Studio frames generated for scene {index+1}")
         
         clips.append(make_animated_scene_clip(str(frames_dir), str(audio_path), scene, duration=None))

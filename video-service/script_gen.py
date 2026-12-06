@@ -554,24 +554,24 @@ def generate_curriculum(full_text: str, options=None, total_slides=1):
     source = clean[:25000]
 
     prompt = f"""You are Learnify's 3D MASTER AI PROFESSOR & EDUCATOR.
-Your goal is NOT to convert this document into a slideshow or read text aloud.
-Your goal is to build a high-yield, step-by-step TEACHING MASTERCLASS based on this material, inspired by the best educators (3Blue1Brown, Khan Academy, Veritasium).
+Your goal is NOT to convert this document into a slideshow or read bullet points aloud.
+Your goal is to craft a high-retention, story-driven EXPLAINER MASTERCLASS (inspired by 3Blue1Brown, Kurzgesagt, and Fireship) where every line of narration maps directly to an animated visual beat.
 
 Total pages in source document: {total_slides}.
-Target Language: {language}. Student Level: {level}. Presentation Style: {style} (Enthusiastic, clear, pedagogical).
+Target Language: {language}. Student Level: {level}. Presentation Style: {style}.
 
-CORE AI TEACHER RULES:
-1. NEVER READ RAW BULLET POINTS OR HEADERS: Speak like a passionate human professor standing beside a digital smartboard.
-2. SOURCE OF TRUTH: The uploaded material is the factual source of truth for all concepts, formulas, definitions, and data.
-3. PEDAGOGICAL PROGRESSION (Create 5 to 7 rich scenes):
-   - Scene 1: Hook & Core Intuition + Definition Unpack (formal definition + what it actually means in plain English + real-world analogy).
-   - Scene 2: Structural Architecture or Process Flow (how the system/components connect).
-   - Scene 3: Mathematical Formulation / Derivation (if applicable) OR Algorithm Step-by-Step State Trace.
-   - Scene 4: Dynamic Graph / Empirical Curve (plot axes, curve type, threshold, and trend).
-   - Scene 5: Strategic Comparison Matrix (contrasting approaches, trade-offs, pros & cons).
-   - Scene 6: Interactive Knowledge Checkpoint Quiz.
-4. SYNCHRONIZE WITH THE BOARD: Narration MUST reference the board ("Look at the smartboard...", "Notice the curve rising...", "In Step 2 of our array...", "Observe this component highlighted in cyan...").
-5. VISUAL BEATS: For each scene, include 3 'visualBeats' (fractions 0.35, 0.70, 1.0) defining which element is highlighted and whether the teacher pose is 'explaining', 'pointing', or 'checkpoint'.
+STORYTELLING & EXPLANATION RULES (CRITICAL):
+1. ONE CORE IDEA & ONE CONSISTENT ANALOGY: Lock one everyday analogy in Scene 1 (e.g. a traffic intersection, a warehouse conveyor, a thermostat) and carry that SAME analogy through the whole video so comprehension never resets.
+2. SPOKEN CONVERSATIONAL VOICEOVER: Write short, punchy spoken sentences (~2.3 words/sec, 35-55 words per scene). Use contractions and natural conversational rhythm. NEVER read raw markdown, asterisks, or LaTeX syntax aloud (say "a divided by b" or explain the intuition behind the symbol).
+3. EARN THE "HOW" WITH STAKES (5 to 7 scenes):
+   - Scene 1 (Hook & Problem, ~20%): Start with a relatable real-world problem or surprising question ("Why does X break when...?") + introduce the core analogy.
+   - Scene 2 (Core Intuition & Solution, ~15%): Unpack the big idea in plain language using the analogy + formal definition.
+   - Scene 3 (How It Works — Architecture/Flow, ~25%): Progressive step-by-step flow of how components connect.
+   - Scene 4 (Mechanism Deep-Dive — Math/Algorithm/Graph, ~25%): Concrete numbers, live step trace, or empirical curve trend.
+   - Scene 5 (Trade-offs & Comparison Matrix): Contrast approaches clearly with pros/cons.
+   - Scene 6 (Payoff & Interactive Checkpoint): Crisp takeaway + 1 sharp conceptual checkpoint question.
+4. VISUAL-FIRST SYNC: Narration must cue what animates on screen ("Watch how step 1...", "Notice the curve spike at...", "Compare these two columns..."). Never say "Look at this slide".
+5. VISUAL BEATS: For each scene, include 3 'visualBeats' (fractions 0.35, 0.70, 1.0) so elements reveal progressively (nodes -> edges -> labels) instead of dumping everything at once.
 
 Supported Visual Types:
 - "definition-unpack": {{"term": "...", "formalDefinition": "...", "plainMeaning": "...", "analogy": "...", "keyMechanisms": ["..."]}}

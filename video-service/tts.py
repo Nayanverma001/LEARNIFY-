@@ -1,4 +1,4 @@
-import asyncio, wave, os
+import asyncio, wave, os, re
 from pathlib import Path
 
 
@@ -19,13 +19,48 @@ def _pyttsx3(text, output, voice_hint=None, rate=165):
 
 
 PERSONA_VOICE_MAP = {
-    "desi_male": "hi-IN-MadhurNeural",
-    "desi_female": "hi-IN-SwaraNeural",
-    "tech_brian": "en-US-BrianNeural",
+    "desi_male": "en-IN-PrabhatNeural",
+    "desi_female": "en-IN-NeerjaNeural",
+    "tech_brian": "en-US-AndrewMultilingualNeural",
     "documentary": "en-US-AndrewNeural",
-    "storyteller_female": "en-US-AriaNeural",
+    "storyteller_female": "en-US-AvaMultilingualNeural",
     "british_ryan": "en-GB-RyanNeural",
 }
+
+
+def _clean_text_for_speech(text: str) -> str:
+    """Convert markdown, LaTeX, and symbols into natural spoken phrasing."""
+    s = str(text or "").strip()
+    if not s:
+        return ""
+    # Strip markdown formatting
+    s = re.sub(r"\*\*(.+?)\*\*", r"\1", s)
+    s = re.sub(r"__(.+?)__", r"\1", s)
+    s = re.sub(r"`([^`]+)`", r"\1", s)
+    # Basic LaTeX to spoken form
+    s = re.sub(r"\\frac\{([^}]+)\}\{([^}]+)\}", r"\1 divided by \2", s)
+    s = re.sub(r"\\sqrt\{([^}]+)\}", r"square root of \1", s)
+    for latex, spoken in [
+        (r"\\alpha", "alpha"),
+        (r"\\beta", "beta"),
+        (r"\\gamma", "gamma"),
+        (r"\\theta", "theta"),
+        (r"\\sigma", "sigma"),
+        (r"\\lambda", "lambda"),
+        (r"\\sum", "sum of"),
+        (r"\\times", "times"),
+        (r"\\cdot", "times"),
+        (r"\\approx", "approximately"),
+        (r"\\le", "less than or equal to"),
+        (r"\\ge", "greater than or equal to"),
+        (r"\\neq", "not equal to"),
+    ]:
+        s = re.sub(latex, f" {spoken} ", s)
+    s = s.replace("$", "")
+    s = s.replace("->", " leads to ").replace("=>", " implies ")
+    s = s.replace("...", ", ")
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
 
 
 def _edge_tts(text, output, voice, rate_str="+0%"):
@@ -36,10 +71,11 @@ def _edge_tts(text, output, voice, rate_str="+0%"):
 
 def _generate(text, output_path, voice_hint="default", pace="1.0", language="English"):
     output = Path(output_path)
-    provider = os.environ.get('TTS_PROVIDER', 'auto').lower()
-    
-    # Process text for TTS (add pauses for better flow)
-    text_for_tts = text.replace("...", ", ").replace("-", " ")
+
+    text_for_tts = _clean_text_for_speech(text)
+    if not text_for_tts:
+        _write_silent_wav("", output)
+        return
 
     # Calculate Edge-TTS rate percentage string from pace
     try:
@@ -49,7 +85,9 @@ def _generate(text, output_path, voice_hint="default", pace="1.0", language="Eng
     except Exception:
         rate_str = "+0%"
 
-    is_hindi = "hindi" in language.lower() or "hinglish" in language.lower()
+    lang_lower = (language or "").lower()
+    is_pure_hindi = "hindi" in lang_lower and "hinglish" not in lang_lower
+    is_hinglish = "hinglish" in lang_lower
 
     # Determine voice based on selected persona or language
     if voice_hint in PERSONA_VOICE_MAP:
@@ -57,10 +95,16 @@ def _generate(text, output_path, voice_hint="default", pace="1.0", language="Eng
     else:
         selected_voice = os.environ.get('TTS_VOICE')
         if not selected_voice:
-            if is_hindi:
+            if is_pure_hindi:
                 selected_voice = "hi-IN-SwaraNeural" if voice_hint == "female" else "hi-IN-MadhurNeural"
+            elif is_hinglish:
+                selected_voice = "en-IN-NeerjaNeural" if voice_hint == "female" else "en-IN-PrabhatNeural"
             else:
-                selected_voice = "en-US-AriaNeural" if voice_hint == "female" else ("en-US-AndrewNeural" if voice_hint == "male" else "en-US-BrianNeural")
+                selected_voice = (
+                    "en-US-AvaMultilingualNeural"
+                    if voice_hint == "female"
+                    else "en-US-AndrewMultilingualNeural"
+                )
 
     # Primary TTS via Edge-TTS (high quality neural)
     try:
@@ -69,8 +113,8 @@ def _generate(text, output_path, voice_hint="default", pace="1.0", language="Eng
     except Exception as e:
         print(f"Edge-TTS failed with voice {selected_voice}: {e}")
 
-    # Kokoro fallback for English if available
-    if not is_hindi:
+    # Kokoro fallback for non-Hindi if available
+    if not is_pure_hindi:
         try:
             from tts_worker import generate_with_kokoro
             k_voice = "af_heart" if voice_hint == "female" else "am_fenrir"
