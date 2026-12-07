@@ -24,7 +24,7 @@ export default async function deleteAccountHandler(req, res) {
     const auth = requireAuth(req);
     await connectDB();
 
-    const userId = auth.id;
+    const userId = auth.userId || auth.id;
     const docs = await Document.find({ userId }).select("_id").lean();
     const docIds = docs.map((d) => d._id);
 
@@ -62,6 +62,9 @@ export default async function deleteAccountHandler(req, res) {
       message: "Your account and all associated study data have been permanently deleted.",
     });
   } catch (err) {
+    if (err.statusCode) {
+      return sendError(res, err.statusCode, err.message);
+    }
     if (err.message === "Unauthorized" || err.name === "JsonWebTokenError") {
       return sendError(res, 401, "Unauthorized");
     }
