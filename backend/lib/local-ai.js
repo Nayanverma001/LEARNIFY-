@@ -4,10 +4,11 @@
 // LLM daemon.
 //
 // Provider fallback order (tries each configured provider in sequence):
-//   1. Google Gemini        (GEMINI_API_KEY)
-//   2. Groq                 (GROQ_API_KEY)
-//   3. OpenRouter           (OPENROUTER_API_KEY)
-//   4. Custom OpenAI-compat (CUSTOM_AI_BASE_URL, optional CUSTOM_AI_API_KEY)
+//   1. Groq                 (GROQ_API_KEY)
+//   2. OpenRouter           (OPENROUTER_API_KEY)
+//   3. Cloudflare Workers AI (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN)
+//   4. Google Gemini        (GEMINI_API_KEY - last fallback)
+//   5. Custom OpenAI-compat (CUSTOM_AI_BASE_URL, optional CUSTOM_AI_API_KEY)
 
 import crypto from "node:crypto";
 import mongoose from "mongoose";
@@ -16,22 +17,95 @@ import AICache from "../models/AICache.js";
 const TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || process.env.LOCAL_LLM_TIMEOUT_MS || 60000);
 const CIRCUIT_BREAKER_MS = 60_000;
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const GEMINI_DISCOVERY_TTL_MS = 10 * 60 * 1000;
+const GROQ_MAX_PROMPT_CHARS = 22000;
+
 const circuitOpenUntil = new Map();
+let geminiDiscoveryCache = { keyHash: "", models: [], expiresAt: 0 };
+
+const GEMINI_PREFERRED_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3-flash-preview",
+  "gemini-3.1-flash-lite-preview",
+  "gemini-3.1-flash-lite",
+  "gemini-flash-latest",
+  "gemini-flash-lite-latest",
+];
+
+function isDeprecatedGeminiModel(modelName) {
+  const name = String(modelName || "").toLowerCase();
+  return (
+    name.includes("gemini-1.0") ||
+    name.includes("gemini-1.5") ||
+    name.includes("gemini-2.0") ||
+    name.includes("gemini-2.5")
+  );
+}
+
+async function getGeminiCandidateModels(apiKey) {
+  const preferredModel = (process.env.GEMINI_MODEL || "").trim();
+  if (preferredModel) {
+    return [preferredModel];
+  }
+
+  const keyHash = crypto.createHash("sha256").update(apiKey).digest("hex").slice(0, 12);
+  if (
+    geminiDiscoveryCache.keyHash === keyHash &&
+    geminiDiscoveryCache.expiresAt > Date.now() &&
+    geminiDiscoveryCache.models.length > 0
+  ) {
+    return geminiDiscoveryCache.models;
+  }
+
+  for (const ver of ["v1beta", "v1"]) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/${ver}/models?key=${apiKey}`,
+        { signal: AbortSignal.timeout(8000) }
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+      const available = (data?.models || [])
+        .filter(
+          (m) =>
+            Array.isArray(m.supportedGenerationMethods) &&
+            m.supportedGenerationMethods.includes("generateContent")
+        )
+        .map((m) => String(m.name || "").replace(/^models\//, ""))
+        .filter((name) => name && !isDeprecatedGeminiModel(name));
+
+      const matched = GEMINI_PREFERRED_MODELS.filter((m) => available.includes(m));
+      const discovered = matched.length > 0 ? matched : available.slice(0, 4);
+      if (discovered.length > 0) {
+        geminiDiscoveryCache = {
+          keyHash,
+          models: discovered,
+          expiresAt: Date.now() + GEMINI_DISCOVERY_TTL_MS,
+        };
+        return discovered;
+      }
+    } catch {
+      // Ignore discovery errors and fall back to static modern list
+    }
+  }
+
+  return ["gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest"];
+}
+
+function condensePromptForTokenLimit(prompt, maxChars = GROQ_MAX_PROMPT_CHARS) {
+  const text = String(prompt || "");
+  if (text.length <= maxChars) return text;
+  const headChars = Math.floor(maxChars * 0.65);
+  const tailChars = maxChars - headChars - 80;
+  return `${text.slice(0, headChars)}\n\n[...middle study material condensed to fit token limit...]\n\n${text.slice(-tailChars)}`;
+}
 
 async function callGemini(prompt, isJson = true) {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) return null;
-  const preferredModel = (process.env.GEMINI_MODEL || "").trim();
-  const candidateModels = [
-    ...new Set(
-      [
-        preferredModel,
-        "gemini-2.5-flash",
-        "gemini-2.0-flash",
-        "gemini-1.5-flash",
-      ].filter(Boolean)
-    ),
-  ];
+  const candidateModels = await getGeminiCandidateModels(apiKey);
 
   let lastError = null;
   const perAttemptMs = Math.min(TIMEOUT_MS, 18000);
@@ -42,9 +116,6 @@ async function callGemini(prompt, isJson = true) {
         const genConfig = { temperature: 0.35 };
         if (isJson && ver === "v1beta") {
           genConfig.responseMimeType = "application/json";
-        }
-        if (ver === "v1beta" && model.includes("2.5")) {
-          genConfig.thinkingConfig = { thinkingBudget: 0 };
         }
 
         const res = await fetch(url, {
@@ -102,7 +173,7 @@ async function callOpenAICompatible({ name, url, apiKey, model, prompt, isJson =
   });
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
-    throw new Error(`${name} request failed (${res.status}): ${errText.slice(0, 300)}`);
+    throw new Error(`${name} (${model}) failed (${res.status}): ${errText.slice(0, 300)}`);
   }
   const data = await res.json();
   return (data?.choices?.[0]?.message?.content || "").trim();
@@ -111,13 +182,17 @@ async function callOpenAICompatible({ name, url, apiKey, model, prompt, isJson =
 async function callGroq(prompt, isJson = false) {
   const apiKey = (process.env.GROQ_API_KEY || "").trim();
   if (!apiKey) return null;
-  const model = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+  const model = (process.env.GROQ_MODEL || "llama-3.3-70b-versatile").trim();
+  const safePrompt = condensePromptForTokenLimit(prompt, GROQ_MAX_PROMPT_CHARS);
+  if (safePrompt.length < String(prompt || "").length) {
+    console.warn(`[AI] Groq prompt condensed from ${prompt.length} to ${safePrompt.length} chars for TPM safety`);
+  }
   return callOpenAICompatible({
     name: "Groq",
     url: "https://api.groq.com/openai/v1/chat/completions",
     apiKey,
     model,
-    prompt,
+    prompt: safePrompt,
     isJson,
   });
 }
@@ -125,7 +200,7 @@ async function callGroq(prompt, isJson = false) {
 async function callOpenRouter(prompt, isJson = false) {
   const apiKey = (process.env.OPENROUTER_API_KEY || "").trim();
   if (!apiKey) return null;
-  const model = process.env.OPENROUTER_MODEL || "meta-llama/llama-3.3-70b-instruct:free";
+  const model = (process.env.OPENROUTER_MODEL || "google/gemma-4-26b-a4b-it:free").trim();
   return callOpenAICompatible({
     name: "OpenRouter",
     url: "https://openrouter.ai/api/v1/chat/completions",
@@ -140,11 +215,26 @@ async function callOpenRouter(prompt, isJson = false) {
   });
 }
 
+async function callCloudflare(prompt) {
+  const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID || "").trim();
+  const apiToken = (process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN || "").trim();
+  if (!accountId || !apiToken) return null;
+  const model = (process.env.CLOUDFLARE_MODEL || "@cf/meta/llama-3.3-70b-instruct-fp8-fast").trim();
+  return callOpenAICompatible({
+    name: "Cloudflare",
+    url: `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1/chat/completions`,
+    apiKey: apiToken,
+    model,
+    prompt,
+    isJson: false,
+  });
+}
+
 async function callCustomAI(prompt, isJson = false) {
   const baseUrl = (process.env.CUSTOM_AI_BASE_URL || "").trim().replace(/\/+$/, "");
   if (!baseUrl) return null;
   const apiKey = (process.env.CUSTOM_AI_API_KEY || "").trim();
-  const model = process.env.CUSTOM_AI_MODEL || "default";
+  const model = (process.env.CUSTOM_AI_MODEL || "default").trim();
   const url = baseUrl.endsWith("/chat/completions") ? baseUrl : `${baseUrl}/chat/completions`;
   return callOpenAICompatible({
     name: "CustomAI",
@@ -157,10 +247,15 @@ async function callCustomAI(prompt, isJson = false) {
 }
 
 export function getAIProviderStatus() {
+  const cfConfigured = Boolean(
+    (process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CF_ACCOUNT_ID || "").trim() &&
+    (process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN || "").trim()
+  );
   return {
-    gemini: Boolean((process.env.GEMINI_API_KEY || "").trim()),
     groq: Boolean((process.env.GROQ_API_KEY || "").trim()),
     openrouter: Boolean((process.env.OPENROUTER_API_KEY || "").trim()),
+    cloudflare: cfConfigured,
+    gemini: Boolean((process.env.GEMINI_API_KEY || "").trim()),
     custom: Boolean((process.env.CUSTOM_AI_BASE_URL || "").trim()),
   };
 }
@@ -184,9 +279,10 @@ async function callAI(prompt, isJson = false, { skipCache = false } = {}) {
   }
 
   const providers = [
-    { name: "Gemini", fn: () => callGemini(prompt, isJson) },
     { name: "Groq", fn: () => callGroq(prompt, isJson) },
     { name: "OpenRouter", fn: () => callOpenRouter(prompt, isJson) },
+    { name: "Cloudflare", fn: () => callCloudflare(prompt) },
+    { name: "Gemini", fn: () => callGemini(prompt, isJson) },
     { name: "CustomAI", fn: () => callCustomAI(prompt, isJson) },
   ];
 
@@ -221,16 +317,24 @@ async function callAI(prompt, isJson = false, { skipCache = false } = {}) {
       }
     } catch (e) {
       circuitOpenUntil.set(provider.name, Date.now() + CIRCUIT_BREAKER_MS);
-      console.warn(`[AI] ${provider.name} failed (${Date.now() - started}ms), circuit open 60s:`, e.message);
+      console.error(`[AI] ${provider.name} failed (${Date.now() - started}ms), circuit open 60s:`, e.message);
       errors.push(`${provider.name}: ${e.message}`);
     }
   }
 
   if (errors.length > 0) {
-    throw new Error(`All configured AI providers failed. ${errors.join(" | ")}`);
+    console.error("[AI] All configured AI providers failed:", errors.join(" | "));
+    throw Object.assign(
+      new Error("AI is currently busy or unavailable. Please try again in a moment."),
+      { statusCode: 503 }
+    );
   }
-  throw new Error(
-    "No AI provider configured. Set GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, or CUSTOM_AI_BASE_URL."
+  console.error(
+    "[AI] No AI provider configured. Set GROQ_API_KEY, OPENROUTER_API_KEY, CLOUDFLARE_ACCOUNT_ID+CLOUDFLARE_API_TOKEN, GEMINI_API_KEY, or CUSTOM_AI_BASE_URL."
+  );
+  throw Object.assign(
+    new Error("AI service is currently unavailable. Please try again later."),
+    { statusCode: 503 }
   );
 }
 

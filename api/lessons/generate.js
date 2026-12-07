@@ -32,7 +32,7 @@ export default async function handler(req,res){
     let data;
     let offline = false;
     try {
-      const prompt=`You are a patient college teacher. Create a beginner-friendly lesson from the supplied material. Return ONLY JSON with keys: title, introduction, explanation, realLifeExample, importantPoints (array), examPoints (array), summary, difficulty, quiz (array of objects with question, options array of 4 strings, answerIndex number, explanation). Do not invent facts. Topic: ${topic.title}. Material: ${getRepresentativeText(doc.extractedText, 40000)}`;
+      const prompt=`You are a patient college teacher. Create a beginner-friendly lesson from the supplied material. Return ONLY JSON with keys: title, introduction, explanation, realLifeExample, importantPoints (array), examPoints (array), summary, difficulty, quiz (array of objects with question, options array of 4 strings, answerIndex number, explanation). Do not invent facts. Topic: ${topic.title}. Material: ${getRepresentativeText(doc.extractedText, 18000)}`;
       data=await generateJSON(prompt);
     } catch (error) {
       console.warn("[Lesson] Primary lesson generation failed, using structured fallback:", error.message);

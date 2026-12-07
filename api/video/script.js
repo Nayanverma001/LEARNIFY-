@@ -135,7 +135,7 @@ export default async function handler(req, res) {
       }
     }
 
-    const materialExcerpt = getRepresentativeText(doc.extractedText, 30000);
+    const materialExcerpt = getRepresentativeText(doc.extractedText, 18000);
     const prompt = `You are a master educator creating an interactive whiteboard explainer lesson (inspired by 3Blue1Brown & Khan Academy).
 Language: ${language}. Student Level: ${level}.
 
@@ -172,7 +172,6 @@ ${materialExcerpt}
 
     let scriptData;
     let source = "ai";
-    let aiError = null;
     try {
       const raw = await generateJSON(prompt);
       const validated = scriptOutputSchema.safeParse(raw);
@@ -181,7 +180,6 @@ ${materialExcerpt}
       }
       scriptData = validated.data;
     } catch (err) {
-      aiError = err.message;
       console.warn("[VideoScript] AI generation failed, using grounded fallback:", err.message);
       if (!offlineFallbackEnabled()) throw err;
       source = "offline";
@@ -190,9 +188,9 @@ ${materialExcerpt}
 
     if (source === "offline") {
       return res.status(200).json({
-        script: { ...scriptData, source: "offline", aiError },
+        script: { ...scriptData, source: "offline" },
         source: "offline",
-        aiError,
+        warning: "AI is currently busy; generated a grounded lesson from your notes.",
       });
     }
 

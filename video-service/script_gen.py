@@ -35,12 +35,13 @@ def _get_gemini_candidate_models(api_key):
         return [configured]
 
     candidates = [
+        "gemini-3.8-flash",
         "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
         "gemini-flash-latest",
         "gemini-3-flash-preview",
         "gemini-3.1-flash-lite-preview",
         "gemini-3.1-flash-lite",
-        "gemini-pro-latest",
         "gemini-flash-lite-latest",
     ]
 
@@ -133,7 +134,15 @@ def _generate_with_gemini(prompt):
     return None
 
 
-def _generate_openai_compatible(name, url, api_key, model, prompt, temperature=0.35, extra_headers=None):
+def _condense_prompt(prompt, max_chars=22000):
+    if len(prompt) <= max_chars:
+        return prompt
+    head = int(max_chars * 0.65)
+    tail = max_chars - head - 80
+    return f"{prompt[:head]}\n\n[...middle study material condensed to fit token limit...]\n\n{prompt[-tail:]}"
+
+
+def _generate_openai_compatible(name, url, api_key, model, prompt, temperature=0.35, extra_headers=None, use_json_format=True):
     headers = {
         "Content-Type": "application/json",
     }
@@ -146,8 +155,9 @@ def _generate_openai_compatible(name, url, api_key, model, prompt, temperature=0
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": temperature,
-        "response_format": {"type": "json_object"},
     }
+    if use_json_format:
+        payload["response_format"] = {"type": "json_object"}
     request = Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
@@ -170,12 +180,13 @@ def _generate_with_groq(prompt, temperature=0.35):
     if not api_key:
         return None
     model = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+    safe_prompt = _condense_prompt(prompt, 22000)
     return _generate_openai_compatible(
         "Groq",
         "https://api.groq.com/openai/v1/chat/completions",
         api_key,
         model,
-        prompt,
+        safe_prompt,
         temperature=temperature,
     )
 
@@ -184,7 +195,7 @@ def _generate_with_openrouter(prompt, temperature=0.35):
     api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not api_key:
         return None
-    model = os.environ.get("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free").strip()
+    model = os.environ.get("OPENROUTER_MODEL", "google/gemma-4-26b-a4b-it:free").strip()
     return _generate_openai_compatible(
         "OpenRouter",
         "https://openrouter.ai/api/v1/chat/completions",
@@ -196,6 +207,23 @@ def _generate_with_openrouter(prompt, temperature=0.35):
             "HTTP-Referer": os.environ.get("FRONTEND_URL", "https://learnify-ai.app"),
             "X-Title": "Learnify AI",
         },
+    )
+
+
+def _generate_with_cloudflare(prompt, temperature=0.35):
+    account_id = (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or os.environ.get("CF_ACCOUNT_ID") or "").strip()
+    api_token = (os.environ.get("CLOUDFLARE_API_TOKEN") or os.environ.get("CF_API_TOKEN") or "").strip()
+    if not account_id or not api_token:
+        return None
+    model = os.environ.get("CLOUDFLARE_MODEL", "@cf/meta/llama-3.3-70b-instruct-fp8-fast").strip()
+    return _generate_openai_compatible(
+        "Cloudflare",
+        f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions",
+        api_token,
+        model,
+        prompt,
+        temperature=temperature,
+        use_json_format=False,
     )
 
 
@@ -220,15 +248,6 @@ def _generate_ai(prompt, temperature=0.35):
     _load_env()
     errors = []
 
-    if os.environ.get("GEMINI_API_KEY", "").strip():
-        try:
-            res = _generate_with_gemini(prompt)
-            if res:
-                return res
-        except Exception as e:
-            print(f"[video-service] Gemini call failed: {e}")
-            errors.append(f"Gemini: {e}")
-
     if os.environ.get("GROQ_API_KEY", "").strip():
         try:
             res = _generate_with_groq(prompt, temperature)
@@ -247,6 +266,26 @@ def _generate_ai(prompt, temperature=0.35):
             print(f"[video-service] OpenRouter call failed: {e}")
             errors.append(f"OpenRouter: {e}")
 
+    if (os.environ.get("CLOUDFLARE_ACCOUNT_ID") or os.environ.get("CF_ACCOUNT_ID") or "").strip() and (
+        os.environ.get("CLOUDFLARE_API_TOKEN") or os.environ.get("CF_API_TOKEN") or ""
+    ).strip():
+        try:
+            res = _generate_with_cloudflare(prompt, temperature)
+            if res:
+                return res
+        except Exception as e:
+            print(f"[video-service] Cloudflare call failed: {e}")
+            errors.append(f"Cloudflare: {e}")
+
+    if os.environ.get("GEMINI_API_KEY", "").strip():
+        try:
+            res = _generate_with_gemini(prompt)
+            if res:
+                return res
+        except Exception as e:
+            print(f"[video-service] Gemini call failed: {e}")
+            errors.append(f"Gemini: {e}")
+
     if os.environ.get("CUSTOM_AI_BASE_URL", "").strip():
         try:
             res = _generate_with_custom_ai(prompt, temperature)
@@ -257,10 +296,10 @@ def _generate_ai(prompt, temperature=0.35):
             errors.append(f"CustomAI: {e}")
 
     if errors:
-        raise RuntimeError("All configured AI providers failed: " + " | ".join(errors))
-    raise RuntimeError(
-        "No AI provider configured. Set GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, or CUSTOM_AI_BASE_URL."
-    )
+        print("[video-service] All configured AI providers failed:", " | ".join(errors))
+        raise RuntimeError("AI is currently busy or unavailable. Please try again in a moment.")
+    print("[video-service] No AI provider configured.")
+    raise RuntimeError("AI service is currently unavailable. Please try again later.")
 
 
 def _parse_json(text):
@@ -550,8 +589,8 @@ def generate_curriculum(full_text: str, options=None, total_slides=1):
     if not clean:
         return _fallback("Uploaded Study Material", total_slides)
 
-    # Condense document text (take representative parts up to 25,000 chars)
-    source = clean[:25000]
+    # Condense document text (take representative parts up to 18,000 chars for TPM safety)
+    source = clean[:18000]
 
     prompt = f"""You are Learnify's 3D MASTER AI PROFESSOR & EDUCATOR.
 Your goal is NOT to convert this document into a slideshow or read bullet points aloud.
