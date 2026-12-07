@@ -107,8 +107,10 @@ TEXT_WHITE = (255, 255, 255)
 TEXT_MUTED = (190, 195, 225)
 TEXT_HIGHLIGHT = (165, 155, 255)
 
-# Teacher Avatar Sprites Cache
+# Teacher Avatar & Background Caches
 _AVATAR_CACHE = {}
+_AVATAR_RESIZED_CACHE = {}
+_BG_CACHE = None
 
 
 def _get_teacher_avatar(pose_name: str):
@@ -132,9 +134,35 @@ def _get_teacher_avatar(pose_name: str):
     return None
 
 
+def _get_teacher_avatar_prepared(pose_name: str, avatar_w: int = 320, avatar_h: int = 610):
+    key = (pose_name, avatar_w, avatar_h)
+    if key in _AVATAR_RESIZED_CACHE:
+        return _AVATAR_RESIZED_CACHE[key]
+    teacher_img = _get_teacher_avatar(pose_name)
+    if not teacher_img:
+        return None
+    avatar_resized = teacher_img.resize((avatar_w, avatar_h), Image.Resampling.LANCZOS)
+    mask = Image.new('L', (avatar_w, avatar_h), 255)
+    mask_draw = ImageDraw.Draw(mask)
+    for fade_y in range(avatar_h - 40, avatar_h):
+        alpha = int(255 * (avatar_h - fade_y) / 40)
+        mask_draw.line([(0, fade_y), (avatar_w, fade_y)], fill=alpha)
+    for fade_x in range(0, 15):
+        alpha = int(255 * fade_x / 15)
+        mask_draw.line([(fade_x, 0), (fade_x, avatar_h)], fill=min(alpha, 255))
+    _AVATAR_RESIZED_CACHE[key] = (avatar_resized, mask)
+    return _AVATAR_RESIZED_CACHE[key]
+
+
 def _draw_gradient_bg(image):
-    draw = ImageDraw.Draw(image)
+    global _BG_CACHE
     w, h = image.size
+    if _BG_CACHE is not None and _BG_CACHE.size == (w, h):
+        image.paste(_BG_CACHE, (0, 0))
+        return
+
+    bg = Image.new("RGB", (w, h))
+    draw = ImageDraw.Draw(bg)
     for y in range(h):
         ratio = y / h
         r = int(10 + (18 - 10) * ratio)
@@ -147,6 +175,9 @@ def _draw_gradient_bg(image):
         draw.ellipse((-80, -80, radius * 2 - 80, radius * 2 - 80), fill=alpha_col)
     for radius, alpha_col in [(260, (15, 38, 65)), (150, (18, 55, 90))]:
         draw.ellipse((w - radius * 2 + 50, h - radius * 2 + 50, w + 50, h + 50), fill=alpha_col)
+
+    _BG_CACHE = bg
+    image.paste(_BG_CACHE, (0, 0))
 
 
 def _draw_card(draw, x, y, w, h, radius=12, fill=CARD_BG, outline=CARD_BORDER, shadow=True, width=2):
@@ -723,25 +754,12 @@ def _render_scene(scene: dict, progress: float = 1.0) -> Image.Image:
     else:
         pose = "pointing"
 
-    teacher_img = _get_teacher_avatar(pose)
-    if teacher_img:
-        # Micro-bobbing breathing animation across frames
+    avatar_w, avatar_h = 320, 610
+    prepared_avatar = _get_teacher_avatar_prepared(pose, avatar_w, avatar_h)
+    if prepared_avatar:
+        avatar_resized, mask = prepared_avatar
         bounce = int(math.sin(progress * 4 * math.pi) * 3)
-        avatar_w, avatar_h = 320, 610
         avatar_x, avatar_y = 935, 65 + bounce
-
-        avatar_resized = teacher_img.resize((avatar_w, avatar_h), Image.Resampling.LANCZOS)
-
-        # Soft alpha mask on edges
-        mask = Image.new('L', (avatar_w, avatar_h), 255)
-        mask_draw = ImageDraw.Draw(mask)
-        for fade_y in range(avatar_h - 40, avatar_h):
-            alpha = int(255 * (avatar_h - fade_y) / 40)
-            mask_draw.line([(0, fade_y), (avatar_w, fade_y)], fill=alpha)
-        for fade_x in range(0, 15):
-            alpha = int(255 * (fade_x) / 15)
-            mask_draw.line([(fade_x, 0), (fade_x, avatar_h)], fill=min(alpha, 255))
-
         canvas.paste(avatar_resized, (avatar_x, avatar_y), mask)
 
     # 5. KINETIC SUBTITLE BAR & SCENE PROGRESS (motion-skills synced captions)
@@ -764,10 +782,10 @@ def _render_scene(scene: dict, progress: float = 1.0) -> Image.Image:
     return canvas
 
 
-def generate_visual_frames(title, scene, output_dir, duration=6.0, fps=8):
+def generate_visual_frames(title, scene, output_dir, duration=6.0, fps=4):
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
-    count = max(12, min(48, int(duration * fps)))
+    count = max(6, min(20, int(duration * fps)))
     paths = []
     for i in range(count):
         p = (i + 1) / count

@@ -158,8 +158,8 @@ export default function NotesToVideo() {
         }
       } catch (err) {
         consecutiveFailures += 1;
-        if (consecutiveFailures < 6) {
-          setMessage("Reconnecting to video studio...");
+        if (consecutiveFailures < 20) {
+          setMessage("Rendering on cloud studio... reconnecting...");
           return;
         }
         if (timer.current) clearInterval(timer.current);
