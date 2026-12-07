@@ -34,6 +34,7 @@ async function callGemini(prompt, isJson = true) {
   ];
 
   let lastError = null;
+  const perAttemptMs = Math.min(TIMEOUT_MS, 18000);
   for (const model of candidateModels) {
     for (const ver of ["v1beta", "v1"]) {
       try {
@@ -41,6 +42,9 @@ async function callGemini(prompt, isJson = true) {
         const genConfig = { temperature: 0.35 };
         if (isJson && ver === "v1beta") {
           genConfig.responseMimeType = "application/json";
+        }
+        if (ver === "v1beta" && model.includes("2.5")) {
+          genConfig.thinkingConfig = { thinkingBudget: 0 };
         }
 
         const res = await fetch(url, {
@@ -50,7 +54,7 @@ async function callGemini(prompt, isJson = true) {
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: genConfig,
           }),
-          signal: AbortSignal.timeout(TIMEOUT_MS),
+          signal: AbortSignal.timeout(perAttemptMs),
         });
         if (res.ok) {
           const data = await res.json();
@@ -61,6 +65,7 @@ async function callGemini(prompt, isJson = true) {
           lastError = new Error(
             `Gemini (${model} ${ver}) failed (${res.status}): ${errText.slice(0, 200)}`
           );
+          if (res.status === 429 || res.status === 404) break;
         }
       } catch (err) {
         lastError = err;

@@ -27,6 +27,7 @@ import {
   streamVideoProxy,
 } from "../api/video/jobs.js";
 import videoScriptHandler from "../api/video/script.js";
+import ttsProxyHandler from "../api/video/tts.js";
 import { getReviewOverview, reviewFlashcard } from "../api/study/flashcards.js";
 import { generateExam, submitExam } from "../api/study/exam.js";
 import deleteAccountHandler from "../api/account/delete.js";
@@ -216,6 +217,7 @@ app.post("/api/tutor/feedback", runHandler(tutorFeedbackHandler));
 
 // Video Script (Cached Browser Whiteboard Player) & Optional MP4 Proxy
 app.post("/api/video/script", aiLimiter, dailyQuotaLimiter, runHandler(videoScriptHandler));
+app.post("/api/video/tts", runHandler(ttsProxyHandler));
 app.post("/api/video/jobs", aiLimiter, dailyQuotaLimiter, runHandler(createVideoJobProxy));
 app.get("/api/video/jobs/:id", runHandler(getVideoJobStatusProxy));
 app.get("/api/video/jobs/:id/video", runHandler(streamVideoProxy));

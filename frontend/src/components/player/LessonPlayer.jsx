@@ -132,6 +132,8 @@ export default function LessonPlayer({ script, source = "ai" }) {
   const stageRef = useRef(null);
   const timerRef = useRef(null);
   const speakTimerRef = useRef(null);
+  const audioRef = useRef(null);
+  const audioUrlRef = useRef(null);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -152,16 +154,31 @@ export default function LessonPlayer({ script, source = "ai" }) {
   }, [sceneIdx]);
 
   useEffect(() => {
+    let cancelled = false;
     const stopSpeech = () => {
+      cancelled = true;
       if (speakTimerRef.current) clearTimeout(speakTimerRef.current);
       if (timerRef.current) clearTimeout(timerRef.current);
+      if (audioRef.current) {
+        try {
+          audioRef.current.pause();
+          audioRef.current.src = "";
+        } catch {}
+        audioRef.current = null;
+      }
+      if (audioUrlRef.current) {
+        URL.revokeObjectURL(audioUrlRef.current);
+        audioUrlRef.current = null;
+      }
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
     };
 
-    stopSpeech();
-    if (!playing || !scene || showCheckpoint) return stopSpeech;
+    if (!playing || !scene || showCheckpoint) {
+      stopSpeech();
+      return stopSpeech;
+    }
 
     const currentSentence = sentences[sentenceIdx] || scene.narration || "";
     const wordsCount = Math.max(4, currentSentence.split(/\s+/).length);
@@ -169,7 +186,7 @@ export default function LessonPlayer({ script, source = "ai" }) {
 
     let advanced = false;
     const advance = () => {
-      if (advanced) return;
+      if (advanced || cancelled) return;
       advanced = true;
       if (timerRef.current) clearTimeout(timerRef.current);
       if (sentenceIdx + 1 < sentences.length) {
@@ -184,10 +201,14 @@ export default function LessonPlayer({ script, source = "ai" }) {
       }
     };
 
-    const canSpeak = !muted && typeof window !== "undefined" && "speechSynthesis" in window && currentSentence;
-    if (canSpeak) {
-      // Delay speak slightly after cancel() to avoid Chromium/Brave dropping the utterance
+    const speakWithBrowser = () => {
+      if (cancelled) return;
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+        timerRef.current = setTimeout(advance, estMs);
+        return;
+      }
       speakTimerRef.current = setTimeout(() => {
+        if (cancelled) return;
         try {
           const utter = new SpeechSynthesisUtterance(currentSentence);
           const langLower = String(script?.language || "").toLowerCase();
@@ -202,15 +223,49 @@ export default function LessonPlayer({ script, source = "ai" }) {
           };
           window.speechSynthesis.resume?.();
           window.speechSynthesis.speak(utter);
-          // Watchdog in case browser speechSynthesis stalls without firing onend
           timerRef.current = setTimeout(advance, estMs + 6000);
         } catch {
           timerRef.current = setTimeout(advance, estMs);
         }
       }, 60);
-    } else {
-      timerRef.current = setTimeout(advance, estMs);
-    }
+    };
+
+    const playAudio = async () => {
+      if (muted || !currentSentence) {
+        timerRef.current = setTimeout(advance, estMs);
+        return;
+      }
+
+      const apiBase = (import.meta.env.VITE_API_URL || "/api").replace(/\/$/, "");
+      try {
+        const res = await fetch(`${apiBase}/video/tts`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: currentSentence.slice(0, 500),
+            language: script?.language || "English",
+          }),
+          signal: AbortSignal.timeout(4500),
+        });
+        if (!res.ok) throw new Error("TTS proxy unavailable");
+        const blob = await res.blob();
+        if (cancelled || !blob.size) return;
+
+        const url = URL.createObjectURL(blob);
+        audioUrlRef.current = url;
+        const audio = new Audio(url);
+        audio.playbackRate = Math.min(2, Math.max(0.75, speed));
+        audioRef.current = audio;
+        audio.onended = advance;
+        audio.onerror = () => speakWithBrowser();
+        await audio.play();
+        timerRef.current = setTimeout(advance, estMs + 10000);
+      } catch {
+        speakWithBrowser();
+      }
+    };
+
+    playAudio();
 
     return stopSpeech;
   }, [playing, sceneIdx, sentenceIdx, muted, speed, showCheckpoint, scene, sentences, scenes.length, script?.language, voices]);
@@ -266,7 +321,10 @@ export default function LessonPlayer({ script, source = "ai" }) {
           }}
         >
           <AlertTriangle size={16} />
-          <span>Basic mode: AI unavailable — compiled directly from your uploaded material.</span>
+          <span>
+            Basic mode: AI unavailable — compiled directly from your uploaded material.
+            {script?.aiError ? ` (${String(script.aiError).slice(0, 120)})` : ""}
+          </span>
         </div>
       )}
 

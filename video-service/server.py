@@ -512,3 +512,37 @@ async def extract_text(request: Request, file: UploadFile = File(...)):
             shutil.rmtree(temp_dir, ignore_errors=True)
         except Exception:
             pass
+
+
+# --------------------------------------------------
+# LIVE NEURAL TTS STREAMING (FOR WHITEBOARD PLAYER)
+# --------------------------------------------------
+
+@app.post("/api/tts", dependencies=[Depends(verify_internal_key)])
+async def stream_tts(request: Request):
+    _enforce_rate_limit(request, "tts", max_requests=90, window_seconds=60)
+    payload = await request.json()
+    text = str(payload.get("text") or "").strip()[:500]
+    language = str(payload.get("language") or "English").lower()
+    if not text:
+        raise HTTPException(status_code=400, detail="Text is required.")
+
+    voice = "en-IN-PrabhatNeural"
+    if "hindi" in language and "hinglish" not in language:
+        voice = "hi-IN-MadhurNeural"
+    elif "english" in language and "hinglish" not in language:
+        voice = "en-IN-NeerjaNeural"
+
+    try:
+        import edge_tts
+        communicate = edge_tts.Communicate(text, voice)
+        audio_chunks = []
+        async for chunk in communicate.stream():
+            if chunk["type"] == "audio":
+                audio_chunks.append(chunk["data"])
+        if not audio_chunks:
+            raise RuntimeError("Empty TTS stream")
+        from fastapi.responses import Response
+        return Response(content=b"".join(audio_chunks), media_type="audio/mpeg")
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"TTS unavailable: {exc}")
