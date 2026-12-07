@@ -9,7 +9,14 @@
 //   3. OpenRouter           (OPENROUTER_API_KEY)
 //   4. Custom OpenAI-compat (CUSTOM_AI_BASE_URL, optional CUSTOM_AI_API_KEY)
 
+import crypto from "node:crypto";
+import mongoose from "mongoose";
+import AICache from "../models/AICache.js";
+
 const TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || process.env.LOCAL_LLM_TIMEOUT_MS || 60000);
+const CIRCUIT_BREAKER_MS = 60_000;
+const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const circuitOpenUntil = new Map();
 
 async function callGemini(prompt, isJson = true) {
   const apiKey = (process.env.GEMINI_API_KEY || "").trim();
@@ -153,7 +160,24 @@ export function getAIProviderStatus() {
   };
 }
 
-async function callAI(prompt, isJson = false) {
+async function callAI(prompt, isJson = false, { skipCache = false } = {}) {
+  const cacheKey = crypto
+    .createHash("sha256")
+    .update(`${isJson ? "json" : "text"}:${prompt}`)
+    .digest("hex");
+
+  if (!skipCache && mongoose.connection.readyState === 1) {
+    try {
+      const cached = await AICache.findOne({ key: cacheKey }).lean();
+      if (cached?.response) {
+        console.log(`[AI] Cache hit (${cached.provider})`);
+        return cached.response;
+      }
+    } catch {
+      // Cache read failure should never block AI calls
+    }
+  }
+
   const providers = [
     { name: "Gemini", fn: () => callGemini(prompt, isJson) },
     { name: "Groq", fn: () => callGroq(prompt, isJson) },
@@ -161,13 +185,38 @@ async function callAI(prompt, isJson = false) {
     { name: "CustomAI", fn: () => callCustomAI(prompt, isJson) },
   ];
 
+  const now = Date.now();
   const errors = [];
   for (const provider of providers) {
+    const blockedUntil = circuitOpenUntil.get(provider.name) || 0;
+    if (blockedUntil > now) {
+      continue;
+    }
+
+    const started = Date.now();
     try {
       const res = await provider.fn();
-      if (res) return res;
+      if (res) {
+        circuitOpenUntil.delete(provider.name);
+        console.log(`[AI] ${provider.name} succeeded in ${Date.now() - started}ms`);
+        if (!skipCache && mongoose.connection.readyState === 1) {
+          AICache.updateOne(
+            { key: cacheKey },
+            {
+              $set: {
+                provider: provider.name,
+                response: res,
+                expiresAt: new Date(Date.now() + CACHE_TTL_MS),
+              },
+            },
+            { upsert: true }
+          ).catch(() => {});
+        }
+        return res;
+      }
     } catch (e) {
-      console.warn(`[AI] ${provider.name} failed, attempting next provider:`, e.message);
+      circuitOpenUntil.set(provider.name, Date.now() + CIRCUIT_BREAKER_MS);
+      console.warn(`[AI] ${provider.name} failed (${Date.now() - started}ms), circuit open 60s:`, e.message);
       errors.push(`${provider.name}: ${e.message}`);
     }
   }

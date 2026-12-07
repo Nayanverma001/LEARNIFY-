@@ -120,7 +120,10 @@ export default async function handler(req, res) {
       req.file.originalname.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
 
     if (!text || text.length < 20) {
-      text = `# ${title}\n\nComprehensive academic notes, lecture topics, and core principles for ${title}.\n\nThis material covers foundational concepts, theoretical intuition, step-by-step mechanisms, and practical applications.`;
+      return res.status(422).json({
+        message:
+          "This looks like a scanned PDF or empty file. Text could not be extracted. Try a text-based PDF or enable OCR.",
+      });
     }
 
     const material = await Document.create({
@@ -177,6 +180,7 @@ export default async function handler(req, res) {
         status: material.status,
       },
       topics,
+      source: offline ? "offline" : "ai",
       ...(offline
         ? {
             warning:

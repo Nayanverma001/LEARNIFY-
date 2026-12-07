@@ -28,7 +28,7 @@ export default async function handler(req,res){
     const doc=await Document.findOne({_id:topic.documentId,userId});
     if(!doc)return res.status(403).json({message:"Not allowed"});
     const existing=await Lesson.findOne({topicId});
-    if(existing)return res.json({lesson:existing});
+    if(existing)return res.json({lesson:existing, source:"cache"});
     let data;
     let offline = false;
     try {
@@ -42,6 +42,7 @@ export default async function handler(req,res){
     const lesson=await Lesson.create({...data,topicId:topic._id,documentId:doc._id});
     return res.status(201).json({
       lesson,
+      source: offline ? "offline" : "ai",
       ...(offline
         ? {
             warning:

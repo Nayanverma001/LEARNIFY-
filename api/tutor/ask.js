@@ -158,6 +158,7 @@ export default async function handler(req, res) {
 
     return res.json({
       answer: lesson,
+      source: offline ? "offline" : "ai",
       lesson,
       retrievedSections: context.sources,
       intent, // Return intent for debugging/evaluation
