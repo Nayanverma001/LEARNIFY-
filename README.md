@@ -1,25 +1,50 @@
 # Learnify AI
 
-A student-focused AI learning workspace: upload study material → get structured topics, teacher-style lessons, quizzes, an AI Tutor, and notes-to-video generation.
+A focused AI study workspace built for students preparing for school boards, JEE, NEET, UPSC, GATE, and college exams. Upload PDFs, DOCX, or TXT notes and study with:
 
-Learnify AI uses an **independent multi-provider AI gateway** (Google Gemini, Groq, OpenRouter, or any Custom OpenAI-compatible endpoint) with a deterministic offline fallback — no local Ollama daemon required.
+- **Interactive Whiteboard Lesson Player** (`/demo` with no login required, plus full note-to-lesson generation) featuring KaTeX math, 10 Zod-validated interactive visual components, clickable term definitions, synced captions, browser speech synthesis, and checkpoint quizzes.
+- **Bilingual Socratic AI Tutor** supporting **English, Hindi, and Hinglish**, with Topic, Exam Prep, and Homework Hint-Ladder modes, source citations from your uploaded notes, and thumbs up/down feedback.
+- **Spaced Repetition & Exam Mode**: SM-2 flashcards (`/review`), weak-topic tracking, study streak counter, Anki CSV export, and timed mock exams (`/exam`) with optional `-0.25` negative marking.
+- **Multi-Provider Free-Tier AI Gateway**: Prioritizes Groq, Google Gemini, OpenRouter, or custom OpenAI-compatible endpoints with a 60s circuit breaker, 7-day MongoDB prompt cache, and transparent "Basic mode" fallback.
 
-- `frontend/` — React + Vite student interface
-- `backend/` — Express server, MongoDB models, auth, multi-provider AI gateway (`backend/lib/local-ai.js`)
-- `api/` — the same backend logic, wrapped as Vercel serverless functions
-- `video-service/` — Python/FastAPI notes-to-video pipeline (multi-provider AI + offline TTS + MoviePy/FFmpeg)
+## Architecture
+
+- `frontend/` — React + Vite + KaTeX + Math.js + DOMPurify student UI
+- `backend/` — Express 5 server, Mongoose models, JWT auth, MongoDB rate limiting & daily quota (`30` AI calls/day), Sentry error forwarder
+- `api/` — Serverless-compatible route handlers shared with `backend/server.js`
+- `video-service/` — Optional FastAPI notes-to-video & safe SymPy math service (`safe_math.py` + `X-Internal-Key`)
+
+## Local Development
+
+```bash
+# 1. Install root & frontend dependencies
+npm install
+npm --prefix frontend install
+
+# 2. Run backend tests
+npm test
+
+# 3. Start backend (requires .env with MONGODB_URI and JWT_SECRET)
+npm start
+
+# 4. Start frontend dev server
+npm --prefix frontend run dev
+```
 
 ## Production Deployment (Vercel)
 
-1. **Database:** Create a free MongoDB Atlas cluster and copy the connection string (`MONGODB_URI`).
-2. **Vercel Project:** Connected to `Nayanverma001/LEARNIFY-` via `vercel.json` (`services`: `frontend` Vite + `backend` Node/Express). Set these Environment Variables in Vercel:
-   - `MONGODB_URI` — your MongoDB Atlas connection string
-   - `JWT_SECRET` — a long random secret
-   - `FRONTEND_URL` — your Vercel deployment URL (e.g. `https://learnify-ai-rho.vercel.app`)
-   - `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` — at least one AI provider key
-   - `VITE_API_URL` — `/api` (same-origin)
-3. **Notes-to-video (Optional):** Deploy `video-service/` separately on Render or Railway. Set `VITE_VIDEO_API_URL` in Vercel (and `VIDEO_SERVICE_URL` for backend) to that service's URL.
+Configured via `vercel.json` (`services`: `frontend` Vite + `backend/server.js`).
 
-## Supported uploads
+Required environment variables:
+- `MONGODB_URI` — MongoDB Atlas connection string
+- `JWT_SECRET` — Random 32+ byte secret
+- `FRONTEND_URL` — e.g. `https://learnify-ai-rho.vercel.app`
+- `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` — At least one free-tier AI key
+- `INTERNAL_API_KEY` — Shared secret for `video-service` (`X-Internal-Key`)
+- `SENTRY_DSN` *(optional)* — Enables lightweight backend error reporting
 
-PDF, DOCX, and TXT files up to `MAX_UPLOAD_MB`.
+## Security & Privacy
+
+- All math parsing in `video-service/` uses `safe_math.py` (no `eval`/`exec` of LLM code).
+- Quiz and exam endpoints strip `answerIndex` before sending questions to the client and grade server-side.
+- Users can permanently delete their account and all study data via `DELETE /api/account` or `/privacy`.

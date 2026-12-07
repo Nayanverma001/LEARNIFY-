@@ -5,6 +5,7 @@ import helmet from "helmet";
 import mongoose from "mongoose";
 import { getAIProviderStatus } from "./lib/local-ai.js";
 import { createDailyQuotaLimiter, createRateLimiter } from "./lib/rate-limit.js";
+import { captureException } from "./lib/sentry.js";
 
 import registerHandler from "../api/auth/register.js";
 import loginHandler from "../api/auth/login.js";
@@ -245,6 +246,9 @@ app.use((err, req, res, next) => {
   }
 
   const status = err.statusCode || err.status || 500;
+  if (status >= 500) {
+    captureException(err, { path: req.originalUrl, method: req.method }).catch(() => {});
+  }
   const isProd = process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
   const message =
     status >= 500 && isProd
