@@ -40,12 +40,20 @@ export async function createVideoJobProxy(req, res) {
     if (body.voice) form.append("voice", String(body.voice));
     if (body.pace) form.append("pace", String(body.pace));
 
-    const upstream = await fetch(`${videoUrl}/api/video/jobs`, {
-      method: "POST",
-      headers: getInternalHeaders(),
-      body: form,
-      signal: AbortSignal.timeout(30000),
-    });
+    let upstream;
+    try {
+      upstream = await fetch(`${videoUrl}/api/video/jobs`, {
+        method: "POST",
+        headers: getInternalHeaders(),
+        body: form,
+        signal: AbortSignal.timeout(55000),
+      });
+    } catch (fetchErr) {
+      return res.status(503).json({
+        message:
+          "3D Video service is waking up on Render (free tier cold start takes ~45s) or unreachable. Please retry in 15 seconds, or use the Interactive Whiteboard Lesson above.",
+      });
+    }
 
     const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {

@@ -127,8 +127,19 @@ export default function LessonPlayer({ script, source = "ai" }) {
   const [checkpointAnswer, setCheckpointAnswer] = useState(null);
   const [showCheckpoint, setShowCheckpoint] = useState(false);
 
+  const [voices, setVoices] = useState([]);
+
   const stageRef = useRef(null);
   const timerRef = useRef(null);
+  const speakTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const syncVoices = () => setVoices(window.speechSynthesis.getVoices() || []);
+    syncVoices();
+    window.speechSynthesis.addEventListener?.("voiceschanged", syncVoices);
+    return () => window.speechSynthesis.removeEventListener?.("voiceschanged", syncVoices);
+  }, []);
 
   const scene = scenes[sceneIdx] || null;
   const sentences = useMemo(() => splitSentences(scene?.narration || ""), [scene]);
@@ -142,10 +153,11 @@ export default function LessonPlayer({ script, source = "ai" }) {
 
   useEffect(() => {
     const stopSpeech = () => {
+      if (speakTimerRef.current) clearTimeout(speakTimerRef.current);
+      if (timerRef.current) clearTimeout(timerRef.current);
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
-      if (timerRef.current) clearTimeout(timerRef.current);
     };
 
     stopSpeech();
@@ -155,7 +167,11 @@ export default function LessonPlayer({ script, source = "ai" }) {
     const wordsCount = Math.max(4, currentSentence.split(/\s+/).length);
     const estMs = Math.max(1800, Math.round((wordsCount / (2.3 * speed)) * 1000));
 
+    let advanced = false;
     const advance = () => {
+      if (advanced) return;
+      advanced = true;
+      if (timerRef.current) clearTimeout(timerRef.current);
       if (sentenceIdx + 1 < sentences.length) {
         setSentenceIdx((prev) => prev + 1);
       } else if (scene.checkpoint) {
@@ -170,25 +186,34 @@ export default function LessonPlayer({ script, source = "ai" }) {
 
     const canSpeak = !muted && typeof window !== "undefined" && "speechSynthesis" in window && currentSentence;
     if (canSpeak) {
-      try {
-        const utter = new SpeechSynthesisUtterance(currentSentence);
-        const voice = pickBrowserVoice(script?.language);
-        if (voice) utter.voice = voice;
-        utter.rate = speed;
-        utter.onend = advance;
-        utter.onerror = () => {
+      // Delay speak slightly after cancel() to avoid Chromium/Brave dropping the utterance
+      speakTimerRef.current = setTimeout(() => {
+        try {
+          const utter = new SpeechSynthesisUtterance(currentSentence);
+          const langLower = String(script?.language || "").toLowerCase();
+          utter.lang = langLower.includes("hindi") && !langLower.includes("hinglish") ? "hi-IN" : "en-IN";
+          const voice = pickBrowserVoice(script?.language);
+          if (voice) utter.voice = voice;
+          utter.volume = 1;
+          utter.rate = speed;
+          utter.onend = advance;
+          utter.onerror = () => {
+            timerRef.current = setTimeout(advance, estMs);
+          };
+          window.speechSynthesis.resume?.();
+          window.speechSynthesis.speak(utter);
+          // Watchdog in case browser speechSynthesis stalls without firing onend
+          timerRef.current = setTimeout(advance, estMs + 6000);
+        } catch {
           timerRef.current = setTimeout(advance, estMs);
-        };
-        window.speechSynthesis.speak(utter);
-      } catch {
-        timerRef.current = setTimeout(advance, estMs);
-      }
+        }
+      }, 60);
     } else {
       timerRef.current = setTimeout(advance, estMs);
     }
 
     return stopSpeech;
-  }, [playing, sceneIdx, sentenceIdx, muted, speed, showCheckpoint, scene, sentences, scenes.length, script?.language]);
+  }, [playing, sceneIdx, sentenceIdx, muted, speed, showCheckpoint, scene, sentences, scenes.length, script?.language, voices]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -577,7 +602,12 @@ export default function LessonPlayer({ script, source = "ai" }) {
           </button>
           <button
             type="button"
-            onClick={() => setPlaying((p) => !p)}
+            onClick={() => {
+              if (!playing && typeof window !== "undefined" && "speechSynthesis" in window) {
+                window.speechSynthesis.resume?.();
+              }
+              setPlaying((p) => !p);
+            }}
             style={{
               padding: "8px 16px",
               borderRadius: 8,
