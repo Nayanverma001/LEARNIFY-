@@ -1,0 +1,60 @@
+/* Learnify AI Design System Tokens (Light & Dark, 4/8px scale) */
+:root {
+  --font-ui: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+  --font-board: "Kalam", "Noto Sans Devanagari", cursive, sans-serif;
+
+  /* Surfaces & Ink */
+  --bg: #f8f9fc;
+  --surface: #ffffff;
+  --surface-subtle: #f1f3f9;
+  --border: #e4e7f0;
+  --ink: #17142d;
+  --muted: #646881;
+
+  /* Brand & Semantic */
+  --primary: #6d5dfc;
+  --primary-hover: #5b4be8;
+  --primary-soft: rgba(109, 93, 252, 0.1);
+  --accent: #06b6d4;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+
+  /* Radii & Shadows */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --shadow-sm: 0 2px 8px rgba(23, 20, 45, 0.05);
+  --shadow-md: 0 10px 30px rgba(23, 20, 45, 0.08);
+  --shadow-lg: 0 20px 50px rgba(23, 20, 45, 0.12);
+}
+
+[data-theme="dark"] {
+  --bg: #0b0e1a;
+  --surface: #13182b;
+  --surface-subtle: #1b223c;
+  --border: #283154;
+  --ink: #f1f4ff;
+  --muted: #9aa3c2;
+  --primary-soft: rgba(109, 93, 252, 0.18);
+}
+
+/* Fix Devanagari & heading readability */
+body {
+  font-family: var(--font-ui);
+  line-height: 1.5;
+  background-color: var(--bg);
+  color: var(--ink);
+}
+
+h1, h2, h3, h4 {
+  letter-spacing: -0.02em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

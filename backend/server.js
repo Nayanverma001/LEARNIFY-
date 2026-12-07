@@ -24,6 +24,7 @@ import {
   getVideoJobStatusProxy,
   streamVideoProxy,
 } from "../api/video/jobs.js";
+import videoScriptHandler from "../api/video/script.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -207,7 +208,8 @@ app.all("/api/quiz/submit", runHandler(submitQuizHandler));
 // AI Tutor
 app.all("/api/tutor/ask", aiLimiter, dailyQuotaLimiter, runHandler(tutorHandler));
 
-// Video Jobs (Authenticated Proxy to Python Video Service)
+// Video Script (Cached Browser Whiteboard Player) & Optional MP4 Proxy
+app.post("/api/video/script", aiLimiter, dailyQuotaLimiter, runHandler(videoScriptHandler));
 app.post("/api/video/jobs", aiLimiter, dailyQuotaLimiter, runHandler(createVideoJobProxy));
 app.get("/api/video/jobs/:id", runHandler(getVideoJobStatusProxy));
 app.get("/api/video/jobs/:id/video", runHandler(streamVideoProxy));

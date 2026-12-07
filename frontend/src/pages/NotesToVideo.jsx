@@ -4,6 +4,7 @@ import { getMaterial, getMaterials } from "../services/materials";
 import BackButton from "../components/BackButton";
 import AnimatedTabs from "../components/ui/AnimatedTabs";
 import BorderBeam from "../components/ui/BorderBeam";
+import LessonPlayer from "../components/player/LessonPlayer";
 
 const API_BASE = (import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
 const MAX_VIDEO_MB = Number(import.meta.env.VITE_MAX_VIDEO_MB || 20);
@@ -23,6 +24,9 @@ export default function NotesToVideo() {
   const [status, setStatus] = useState("");
   const [message, setMessage] = useState("Loading study material...");
   const [videoUrl, setVideoUrl] = useState("");
+  const [whiteboardScript, setWhiteboardScript] = useState(null);
+  const [scriptSource, setScriptSource] = useState("ai");
+  const [loadingScript, setLoadingScript] = useState(false);
   const [metadata, setMetadata] = useState(null);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("video");
@@ -177,6 +181,49 @@ export default function NotesToVideo() {
 
     check();
     timer.current = setInterval(check, 2500);
+  };
+
+  const launchInteractiveLesson = async () => {
+    if (!currentDocId) {
+      setStatus("error");
+      setMessage("Please select a study material first.");
+      return;
+    }
+    try {
+      setLoadingScript(true);
+      setStatus("processing");
+      setMessage("Generating interactive whiteboard lesson script...");
+      const mappedLevel = level === "Beginner" ? "School" : level === "College" ? "College" : "Exam";
+      const res = await fetch(`${API_BASE}/video/script`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...getAuthHeaders(),
+        },
+        body: JSON.stringify({
+          documentId: currentDocId,
+          language: ["English", "Hinglish", "Hindi"].includes(language) ? language : "Hinglish",
+          level: mappedLevel,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || "Could not generate interactive lesson.");
+      }
+      setWhiteboardScript(data.script);
+      setScriptSource(data.source || "ai");
+      setStatus("done");
+      setMessage(
+        data.source === "cache"
+          ? "Loaded cached interactive lesson!"
+          : "Interactive whiteboard lesson ready!"
+      );
+    } catch (err) {
+      setStatus("error");
+      setMessage(err.message || "Failed to load interactive lesson.");
+    } finally {
+      setLoadingScript(false);
+    }
   };
 
   const generateVideo = async (event) => {
@@ -486,8 +533,18 @@ export default function NotesToVideo() {
           )}
 
           <button
-            type="submit"
+            type="button"
             className="btn btn-primary full card-3d"
+            disabled={loadingScript || loading || !materialText}
+            onClick={launchInteractiveLesson}
+            style={{ marginBottom: 10 }}
+          >
+            {loadingScript ? "Building Interactive Lesson..." : "Launch Interactive Whiteboard Lesson ⚡"}
+          </button>
+
+          <button
+            type="submit"
+            className="btn secondary full"
             disabled={loading}
             style={{ marginTop: 18 }}
           >
@@ -511,14 +568,15 @@ export default function NotesToVideo() {
           <span className="eyebrow">STEP 2 • INTERACTIVE OUTPUT</span>
           <h2>Your Educational Masterclass</h2>
 
-          {!videoUrl ? (
+          {whiteboardScript ? (
+            <LessonPlayer script={whiteboardScript} source={scriptSource} />
+          ) : !videoUrl ? (
             <div className="video-placeholder">
               <div className="video-placeholder-icon">▶</div>
-              <h3>Your generated 3D video will appear here</h3>
+              <h3>Your interactive lesson will appear here</h3>
               <p>
-                Upload your notes to generate. You will receive an in-depth
-                narrated video, visual diagram slides, term definitions, and
-                checkpoint quizzes.
+                Click "Launch Interactive Whiteboard Lesson" for instant narrated playback with
+                synced captions, tap-to-define terms, and scene checkpoints — or export an MP4.
               </p>
             </div>
           ) : (
