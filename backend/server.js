@@ -26,6 +26,8 @@ import {
   streamVideoProxy,
 } from "../api/video/jobs.js";
 import videoScriptHandler from "../api/video/script.js";
+import { getReviewOverview, reviewFlashcard } from "../api/study/flashcards.js";
+import { generateExam, submitExam } from "../api/study/exam.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -215,6 +217,12 @@ app.post("/api/video/script", aiLimiter, dailyQuotaLimiter, runHandler(videoScri
 app.post("/api/video/jobs", aiLimiter, dailyQuotaLimiter, runHandler(createVideoJobProxy));
 app.get("/api/video/jobs/:id", runHandler(getVideoJobStatusProxy));
 app.get("/api/video/jobs/:id/video", runHandler(streamVideoProxy));
+
+// Study Tools: Spaced Repetition Flashcards, Weak Topics & Exam Mode
+app.get("/api/study/flashcards", runHandler(getReviewOverview));
+app.post("/api/study/flashcards/:id/review", runHandler(reviewFlashcard));
+app.post("/api/study/exam/generate", runHandler(generateExam));
+app.post("/api/study/exam/submit", runHandler(submitExam));
 
 // 404 handler
 app.use((req, res) => {

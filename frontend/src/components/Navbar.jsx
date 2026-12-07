@@ -7,6 +7,8 @@ import {
   LayoutDashboard,
   UploadCloud,
   Video,
+  Brain,
+  Timer,
   LogOut,
   Menu,
   X,
@@ -29,6 +31,8 @@ export default function Navbar() {
     { path: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { path: "/upload", label: "Study Hub", icon: UploadCloud },
     { path: "/notes-to-video", label: "Notes → Video", icon: Video, badge: "3D" },
+    { path: "/review", label: "Review", icon: Brain },
+    { path: "/exam", label: "Exam Mode", icon: Timer },
   ];
 
   return (
