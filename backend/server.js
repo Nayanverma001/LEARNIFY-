@@ -19,6 +19,7 @@ import progressHandler from "../api/progress/index.js";
 import generateQuizHandler from "../api/quiz/generate.js";
 import submitQuizHandler from "../api/quiz/submit.js";
 import tutorHandler from "../api/tutor/ask.js";
+import tutorFeedbackHandler from "../api/tutor/feedback.js";
 import {
   createVideoJobProxy,
   getVideoJobStatusProxy,
@@ -207,6 +208,7 @@ app.all("/api/quiz/submit", runHandler(submitQuizHandler));
 
 // AI Tutor
 app.all("/api/tutor/ask", aiLimiter, dailyQuotaLimiter, runHandler(tutorHandler));
+app.post("/api/tutor/feedback", runHandler(tutorFeedbackHandler));
 
 // Video Script (Cached Browser Whiteboard Player) & Optional MP4 Proxy
 app.post("/api/video/script", aiLimiter, dailyQuotaLimiter, runHandler(videoScriptHandler));

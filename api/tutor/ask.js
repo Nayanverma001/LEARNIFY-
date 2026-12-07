@@ -74,12 +74,15 @@ export default async function handler(req, res) {
     const tutorSchema = z.object({
       documentId: z.string().trim().optional().nullable(),
       question: z.string().trim().min(1, "Question is required").max(2000, "Question must be 2000 characters or fewer"),
+      mode: z.enum(["topic", "exam", "homework", "simple"]).optional().default("topic"),
+      language: z.enum(["English", "Hinglish", "Hindi"]).optional().default("Hinglish"),
+      hintStep: z.number().int().min(1).max(4).optional().default(1),
     });
     const parsed = tutorSchema.safeParse(req.body || {});
     if (!parsed.success) {
       return res.status(400).json({ message: parsed.error.issues[0]?.message || "Invalid input" });
     }
-    const { documentId, question } = parsed.data;
+    const { documentId, question, mode, language, hintStep } = parsed.data;
     if (documentId && !mongoose.isValidObjectId(documentId)) {
       return res.status(400).json({ message: "Invalid document id" });
     }
@@ -122,6 +125,21 @@ export default async function handler(req, res) {
         });
       }
 
+      const modeInstructions = {
+        topic: `Explain clearly in ${language} with intuition, worked example, and a visual.`,
+        exam: `Focus on ${language} Exam Prep: high-yield points, common traps, formulas, and exam tips.`,
+        simple: `Explain in ${language} like the student is 10 years old: ultra-simple words and everyday analogy.`,
+        homework:
+          hintStep === 1
+            ? `HOMEWORK HINT 1 (in ${language}): Do NOT give the final answer. Only clarify what is being asked and what inputs are given.`
+            : hintStep === 2
+            ? `HOMEWORK HINT 2 (in ${language}): Do NOT give the final answer. Explain ONLY which concept/formula applies and why.`
+            : hintStep === 3
+            ? `HOMEWORK HINT 3 (in ${language}): Show ONLY the first step of the solution and ask the student to try the next step. Do NOT reveal the final answer.`
+            : `HOMEWORK SOLUTION (in ${language}): Reveal the complete step-by-step worked solution clearly.`,
+      };
+      prompt = `${prompt}\n\nTUTOR MODE INSTRUCTION: ${modeInstructions[mode] || modeInstructions.topic}`;
+
       // 3. GENERATION
       const rawLesson = await generateJSON(prompt);
       
@@ -156,9 +174,13 @@ export default async function handler(req, res) {
       }
     }
 
+    const quotaRemaining = res.getHeader?.("X-Daily-Quota-Remaining");
     return res.json({
       answer: lesson,
       source: offline ? "offline" : "ai",
+      mode,
+      language,
+      ...(quotaRemaining !== undefined ? { quotaRemaining: Number(quotaRemaining) } : {}),
       lesson,
       retrievedSections: context.sources,
       intent, // Return intent for debugging/evaluation
