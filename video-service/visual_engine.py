@@ -13,23 +13,18 @@ def _fig_to_svg(fig):
 
 def render_plot(equation, x_range=(-10, 10), y_range=None):
     """
-    Renders a standard math function plot.
+    Renders a standard math function plot using safe_parse.
     """
-    from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication_application
-    from sympy import lambdify, Symbol
-    
+    from sympy import Eq, lambdify, Symbol
+    from safe_math import safe_parse, run_with_timeout
+
     x_sym = Symbol('x')
-    transformations = (standard_transformations + (implicit_multiplication_application,))
-    
-    # Extract rhs if it's an equation 'y = x**2'
-    if "=" in equation:
-        equation = equation.split("=")[1].strip()
-        
-    expr = parse_expr(equation, transformations=transformations)
+    parsed = safe_parse(str(equation or "x"))
+    expr = parsed.rhs if isinstance(parsed, Eq) else parsed
     f = lambdify(x_sym, expr, "numpy")
-    
+
     x = np.linspace(x_range[0], x_range[1], 400)
-    y = f(x)
+    y = run_with_timeout(f, x, timeout_seconds=5.0)
     
     fig, ax = plt.subplots(figsize=(6, 4))
     ax.plot(x, y, label=f"y = {equation}")

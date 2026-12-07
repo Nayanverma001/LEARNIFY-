@@ -1,9 +1,16 @@
+import { z } from "zod";
 import Document from "../../backend/models/Document.js";
 import Topic from "../../backend/models/Topic.js";
 import connectDB from "../../backend/lib/db.js";
 import { requireAuth } from "../../backend/lib/auth.js";
 import { generateJSON } from "../../backend/lib/local-ai.js";
 import { sendError, setCors } from "../_utils.js";
+
+const researchSchema = z.object({
+  topic: z.string().trim().min(1, "Topic name or prompt is required").max(200, "Topic must be 200 characters or fewer"),
+  language: z.string().trim().max(40).optional().default("Hinglish"),
+  level: z.string().trim().max(40).optional().default("College"),
+});
 
 export default async function handler(req, res) {
   setCors(res, req);
@@ -15,11 +22,11 @@ export default async function handler(req, res) {
     }
 
     const { userId } = requireAuth(req);
-    const { topic, language = "Hinglish", level = "College" } = req.body || {};
-
-    if (!topic || !String(topic).trim()) {
-      return res.status(400).json({ message: "Topic name or prompt is required" });
+    const parsed = researchSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.issues[0]?.message || "Invalid input" });
     }
+    const { topic, language, level } = parsed.data;
 
     await connectDB();
 
@@ -74,27 +81,28 @@ Return ONLY valid JSON in this exact structure:
 
     const notes = result.studyNotes || `# ${topic}\n\nComprehensive notes on ${topic}.`;
 
+    const safeTitle = String(result.title || topic).trim().slice(0, 200);
     const material = await Document.create({
       userId,
-      title: result.title || topic.trim(),
-      originalFileName: `AI-Research: ${topic.trim()}`,
+      title: safeTitle,
+      originalFileName: `AI-Research: ${topic.slice(0, 120)}`,
       extractedText: notes,
       status: "ready",
     });
 
     const rawTopics = Array.isArray(result.topics) && result.topics.length > 0
-      ? result.topics
+      ? result.topics.slice(0, 10)
       : [
-          { title: `Core Concepts of ${topic.trim()}`, description: `Primary foundations of ${topic.trim()}`, order: 1, difficulty: level },
+          { title: `Core Concepts of ${topic}`, description: `Primary foundations of ${topic}`, order: 1, difficulty: level },
           { title: `Practical Application`, description: `Real-life implementations and examples`, order: 2, difficulty: level }
         ];
 
     const topicDocs = rawTopics.map((t, idx) => ({
       documentId: material._id,
-      title: t.title || `Concept ${idx + 1}`,
-      description: t.description || `Study section on ${t.title || topic}`,
-      order: t.order || idx + 1,
-      difficulty: t.difficulty || level,
+      title: String(t.title || `Concept ${idx + 1}`).trim().slice(0, 200),
+      description: String(t.description || `Study section on ${t.title || topic}`).trim().slice(0, 500),
+      order: Number(t.order) || idx + 1,
+      difficulty: String(t.difficulty || level).trim().slice(0, 40),
     }));
 
     const topics = await Topic.insertMany(topicDocs);

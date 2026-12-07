@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import connectDB from "../../backend/lib/db.js";
 import Document from "../../backend/models/Document.js";
 import Topic from "../../backend/models/Topic.js";
@@ -16,8 +17,12 @@ export default async function handler(req,res){
   if (req.method === "OPTIONS") return res.status(204).end();
   try{
     if(req.method!=="POST")return res.status(405).json({message:"Method not allowed"});
-    const {userId}=requireAuth(req); await connectDB();
+    const {userId}=requireAuth(req);
     const {topicId}=req.body||{};
+    if (!topicId || !mongoose.isValidObjectId(topicId)) {
+      return res.status(400).json({ message: "Invalid topic id" });
+    }
+    await connectDB();
     const topic=await Topic.findById(topicId);
     if(!topic)return res.status(404).json({message:"Topic not found"});
     const doc=await Document.findOne({_id:topic.documentId,userId});

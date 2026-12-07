@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import connectDB from "../../backend/lib/db.js";
 import Lesson from "../../backend/models/Lesson.js";
 import Document from "../../backend/models/Document.js";
@@ -8,11 +9,16 @@ export default async function handler(req,res){
   setCors(res, req);
   if (req.method === "OPTIONS") return res.status(204).end();
   try{
-    const {userId}=requireAuth(req); await connectDB();
+    const {userId}=requireAuth(req);
     const rawId =
       req.query?.id ||
       req.params?.id ||
       req.url?.split("?")[0]?.split("/").filter(Boolean).pop();
+
+    if (!rawId || !mongoose.isValidObjectId(rawId)) {
+      return res.status(400).json({ message: "Invalid lesson id" });
+    }
+    await connectDB();
 
     const lesson=await Lesson.findById(rawId).lean();
     if(!lesson)return res.status(404).json({message:"Lesson not found"});

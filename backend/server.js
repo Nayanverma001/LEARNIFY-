@@ -1,12 +1,14 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import helmet from "helmet";
 import mongoose from "mongoose";
 import { getAIProviderStatus } from "./lib/local-ai.js";
-import { createRateLimiter } from "./lib/rate-limit.js";
+import { createDailyQuotaLimiter, createRateLimiter } from "./lib/rate-limit.js";
 
 import registerHandler from "../api/auth/register.js";
 import loginHandler from "../api/auth/login.js";
+import logoutHandler from "../api/auth/logout.js";
 import materialsHandler from "../api/materials/index.js";
 import materialByIdHandler from "../api/materials/[id].js";
 import uploadMaterialHandler from "../api/materials/upload.js";
@@ -17,12 +19,19 @@ import progressHandler from "../api/progress/index.js";
 import generateQuizHandler from "../api/quiz/generate.js";
 import submitQuizHandler from "../api/quiz/submit.js";
 import tutorHandler from "../api/tutor/ask.js";
+import {
+  createVideoJobProxy,
+  getVideoJobStatusProxy,
+  streamVideoProxy,
+} from "../api/video/jobs.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
+
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -42,12 +51,14 @@ app.use((req, res, next) => {
 // slash left in the env var is a very common cause of registration/login
 // silently failing in production with no visible error beyond "Network
 // Error" in the browser console.
-process.on("unhandledRejection", (reason, promise) => {
+process.on("unhandledRejection", (reason) => {
   console.error("⚠️  Unhandled Rejection:", reason);
+  if (!process.env.VERCEL) process.exit(1);
 });
 
 process.on("uncaughtException", (err) => {
   console.error("⚠️  Uncaught Exception:", err);
+  if (!process.env.VERCEL) process.exit(1);
 });
 
 const defaultDevOrigins = [
@@ -139,23 +150,27 @@ const aiLimiter = createRateLimiter({
   keyPrefix: "ai",
   message: "Too many AI/upload requests. Please wait a few minutes and try again.",
 });
+const dailyQuotaLimiter = createDailyQuotaLimiter();
 
 app.use("/api", apiLimiter);
 
 // Authentication
 app.all("/api/auth/register", authLimiter, runHandler(registerHandler));
 app.all("/api/auth/login", authLimiter, runHandler(loginHandler));
+app.all("/api/auth/logout", runHandler(logoutHandler));
 
 // Materials
 app.all("/api/materials", runHandler(materialsHandler));
 app.all(
   "/api/materials/upload",
   aiLimiter,
+  dailyQuotaLimiter,
   runHandler(uploadMaterialHandler)
 );
 app.all(
   "/api/materials/research",
   aiLimiter,
+  dailyQuotaLimiter,
   runHandler(researchMaterialHandler)
 );
 app.all(
@@ -169,6 +184,7 @@ app.all(
 app.all(
   "/api/lessons/generate",
   aiLimiter,
+  dailyQuotaLimiter,
   runHandler(generateLessonHandler)
 );
 app.all(
@@ -189,7 +205,12 @@ app.all(
 app.all("/api/quiz/submit", runHandler(submitQuizHandler));
 
 // AI Tutor
-app.all("/api/tutor/ask", aiLimiter, runHandler(tutorHandler));
+app.all("/api/tutor/ask", aiLimiter, dailyQuotaLimiter, runHandler(tutorHandler));
+
+// Video Jobs (Authenticated Proxy to Python Video Service)
+app.post("/api/video/jobs", aiLimiter, dailyQuotaLimiter, runHandler(createVideoJobProxy));
+app.get("/api/video/jobs/:id", runHandler(getVideoJobStatusProxy));
+app.get("/api/video/jobs/:id/video", runHandler(streamVideoProxy));
 
 // 404 handler
 app.use((req, res) => {

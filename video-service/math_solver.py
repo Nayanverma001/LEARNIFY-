@@ -1,28 +1,16 @@
-import traceback
 from sympy import (
-    sympify, solve, Eq, diff, integrate, limit, expand, factor, simplify,
-    Symbol, Matrix, Basic, Function, latex, parse_expr, S, evaluate
+    solve, Eq, diff, integrate, expand, factor, simplify,
+    Symbol, latex,
 )
-from sympy.parsing.sympy_parser import parse_expr, standard_transformations, implicit_multiplication_application
-import json
+from safe_math import safe_parse, run_with_timeout
+
 
 def parse_equation(eq_str):
-    """
-    Parses strings like '2*x + 5 = 17' into SymPy expressions or equations.
-    """
-    # Safe transformations for parsing strings
-    transformations = (standard_transformations + (implicit_multiplication_application,))
-    
-    if "=" in eq_str:
-        left, right = eq_str.split("=", 1)
-        # Parse left and right side
-        lhs = parse_expr(left, transformations=transformations)
-        rhs = parse_expr(right, transformations=transformations)
-        return Eq(lhs, rhs)
-    else:
-        return parse_expr(eq_str, transformations=transformations)
+    """Safely parses strings like '2*x + 5 = 17' into SymPy expressions or equations."""
+    return safe_parse(eq_str)
 
-def solve_math(problem_type, expression, variables=None, options=None):
+
+def _solve_math_impl(problem_type, expression, variables=None, options=None):
     """
     Core mathematical engine.
     problem_type: solve_equation, derivative, integral, simplify, factor, expand
@@ -95,9 +83,22 @@ def solve_math(problem_type, expression, variables=None, options=None):
         
     except Exception as e:
         result["error"] = str(e)
-        result["traceback"] = traceback.format_exc()
         
     return result
+
+
+def solve_math(problem_type, expression, variables=None, options=None):
+    """Core mathematical engine with safe parsing and a 5s execution timeout."""
+    try:
+        return run_with_timeout(_solve_math_impl, problem_type, expression, variables, options, timeout_seconds=5.0)
+    except Exception as e:
+        return {
+            "success": False,
+            "result": None,
+            "steps": [],
+            "latex_result": None,
+            "error": str(e),
+        }
 
 def verify_math(original_expression, proposed_answer, variables=None):
     """

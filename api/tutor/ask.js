@@ -1,3 +1,5 @@
+import mongoose from "mongoose";
+import { z } from "zod";
 import connectDB from "../../backend/lib/db.js";
 import Document from "../../backend/models/Document.js";
 import { requireAuth } from "../../backend/lib/auth.js";
@@ -21,13 +23,20 @@ const VIDEO_SERVICE_URL = (
   ""
 ).replace(/\/+$/, "");
 
+function internalHeaders() {
+  const key = (process.env.INTERNAL_API_KEY || "").trim();
+  return key
+    ? { "Content-Type": "application/json", "X-Internal-Key": key }
+    : { "Content-Type": "application/json" };
+}
+
 // Call the Python math solver
 async function callMathSolver(expression) {
   if (!VIDEO_SERVICE_URL) return { success: false };
   try {
     const res = await fetch(`${VIDEO_SERVICE_URL}/api/math/solve`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: internalHeaders(),
       body: JSON.stringify({ type: "solve_equation", expression }),
       signal: AbortSignal.timeout(8000),
     });
@@ -44,7 +53,7 @@ async function callVisualEngine(spec) {
   try {
     const res = await fetch(`${VIDEO_SERVICE_URL}/api/visual/render`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: internalHeaders(),
       body: JSON.stringify(spec),
       signal: AbortSignal.timeout(8000),
     });
@@ -62,10 +71,19 @@ export default async function handler(req, res) {
   try {
     if (req.method !== "POST") return res.status(405).json({ message: "Method not allowed" });
     const { userId } = requireAuth(req);
+    const tutorSchema = z.object({
+      documentId: z.string().trim().optional().nullable(),
+      question: z.string().trim().min(1, "Question is required").max(2000, "Question must be 2000 characters or fewer"),
+    });
+    const parsed = tutorSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.issues[0]?.message || "Invalid input" });
+    }
+    const { documentId, question } = parsed.data;
+    if (documentId && !mongoose.isValidObjectId(documentId)) {
+      return res.status(400).json({ message: "Invalid document id" });
+    }
     await connectDB();
-
-    const { documentId, question } = req.body || {};
-    if (!question?.trim()) return res.status(400).json({ message: "Question is required" });
 
     // 1. CLASSIFY INTENT
     const intentRaw = await generateText(classifyIntentPrompt(question));

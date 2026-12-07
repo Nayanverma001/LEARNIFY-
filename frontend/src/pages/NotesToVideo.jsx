@@ -5,10 +5,13 @@ import BackButton from "../components/BackButton";
 import AnimatedTabs from "../components/ui/AnimatedTabs";
 import BorderBeam from "../components/ui/BorderBeam";
 
-const VIDEO_API = (
-  import.meta.env.VITE_VIDEO_API_URL || "https://learnify-video.onrender.com"
-).replace(/\/+$/, "");
+const API_BASE = (import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
 const MAX_VIDEO_MB = Number(import.meta.env.VITE_MAX_VIDEO_MB || 20);
+
+function getAuthHeaders() {
+  const token = localStorage.getItem("learnify_token");
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
 
 export default function NotesToVideo() {
   const { documentId } = useParams();
@@ -115,12 +118,14 @@ export default function NotesToVideo() {
 
     const check = async () => {
       try {
-        const res = await fetch(`${VIDEO_API}/api/video/jobs/${id}`);
+        const res = await fetch(`${API_BASE}/video/jobs/${id}`, {
+          headers: getAuthHeaders(),
+        });
         const data = await res.json();
         consecutiveFailures = 0;
 
         if (!res.ok) {
-          throw new Error(data.detail || "Could not check video status.");
+          throw new Error(data.message || data.detail || "Could not check video status.");
         }
 
         setStatus(data.status);
@@ -133,7 +138,8 @@ export default function NotesToVideo() {
         if (data.status === "done") {
           if (timer.current) clearInterval(timer.current);
           setLoading(false);
-          const finalUrl = `${VIDEO_API}${data.video_url}`;
+          const token = localStorage.getItem("learnify_token") || "";
+          const finalUrl = `${API_BASE}/video/jobs/${id}/video${token ? `?token=${encodeURIComponent(token)}` : ""}`;
           setVideoUrl(finalUrl);
 
           // Save completed video to localStorage so it never disappears on tab switch
@@ -187,24 +193,27 @@ export default function NotesToVideo() {
       setStatus("processing");
       setMessage("Starting video generation pipeline...");
 
-      const form = new FormData();
-      form.append("text", materialText);
-      form.append("language", language);
-      form.append("level", level);
-      form.append("style", style);
-      form.append("duration", duration);
-      form.append("voice", voice);
-      form.append("pace", pace);
-
-      const res = await fetch(`${VIDEO_API}/api/video/jobs`, {
+      const res = await fetch(`${API_BASE}/video/jobs`, {
         method: "POST",
-        body: form,
+        headers: {
+          "Content-Type": "application/json",
+          ...getAuthHeaders(),
+        },
+        body: JSON.stringify({
+          text: materialText,
+          language,
+          level,
+          style,
+          duration,
+          voice,
+          pace,
+        }),
       });
 
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(data.detail || "Could not start video generation.");
+        throw new Error(data.message || data.detail || "Could not start video generation.");
       }
 
       setJobId(data.job_id);

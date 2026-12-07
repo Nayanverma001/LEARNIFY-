@@ -85,8 +85,10 @@ export default async function handler(req, res) {
           const blob = new Blob([req.file.buffer], { type: req.file.mimetype });
           formData.append("file", blob, req.file.originalname);
 
+          const internalKey = (process.env.INTERNAL_API_KEY || "").trim();
           const extractRes = await fetch(`${videoServiceUrl}/api/extract`, {
             method: "POST",
+            headers: internalKey ? { "X-Internal-Key": internalKey } : {},
             body: formData,
             signal: AbortSignal.timeout(120000) // 2 min timeout for heavy OCR
           });

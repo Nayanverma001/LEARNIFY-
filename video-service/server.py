@@ -1,3 +1,4 @@
+import hmac
 import os
 import re
 import sys
@@ -8,7 +9,7 @@ from collections import defaultdict
 from pathlib import Path
 from threading import Lock, Thread
 
-from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Request
+from fastapi import Depends, FastAPI, File, Header, UploadFile, HTTPException, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -71,20 +72,23 @@ allowed_origins = [
     if origin.strip()
 ]
 if not allowed_origins:
-    allowed_origins = [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://172.25.190.138:5173"
-    ]
+    allowed_origins = ["https://learnify-ai-rho.vercel.app"]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_origin_regex=r"https://learnify-.*\.vercel\.app$",
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "X-Internal-Key"],
 )
+
+
+def verify_internal_key(x_internal_key: str = Header(default="")):
+    expected = os.environ.get("INTERNAL_API_KEY", "").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="Video service authentication not configured.")
+    if not x_internal_key or not hmac.compare_digest(x_internal_key.strip(), expected):
+        raise HTTPException(status_code=401, detail="Unauthorized internal request.")
 
 
 _RATE_LIMIT_BUCKETS = defaultdict(list)
@@ -270,7 +274,7 @@ def health():
 # MATH AND VISUAL ENGINES
 # --------------------------------------------------
 
-@app.post("/api/math/solve")
+@app.post("/api/math/solve", dependencies=[Depends(verify_internal_key)])
 async def solve_math_endpoint(request: Request):
     try:
         data = await request.json()
@@ -286,7 +290,7 @@ async def solve_math_endpoint(request: Request):
     except Exception as e:
         return {"success": False, "error": str(e)}
 
-@app.post("/api/math/verify")
+@app.post("/api/math/verify", dependencies=[Depends(verify_internal_key)])
 async def verify_math_endpoint(request: Request):
     try:
         data = await request.json()
@@ -302,7 +306,7 @@ async def verify_math_endpoint(request: Request):
     except Exception as e:
         return {"success": False, "error": str(e)}
 
-@app.post("/api/visual/render")
+@app.post("/api/visual/render", dependencies=[Depends(verify_internal_key)])
 async def render_visual_endpoint(request: Request):
     try:
         data = await request.json()
@@ -316,7 +320,7 @@ async def render_visual_endpoint(request: Request):
 # CREATE VIDEO JOB
 # --------------------------------------------------
 
-@app.post("/api/video/jobs")
+@app.post("/api/video/jobs", dependencies=[Depends(verify_internal_key)])
 async def create_video_job(
     request: Request,
     file: UploadFile = None,
@@ -404,7 +408,7 @@ async def create_video_job(
 # CHECK JOB STATUS
 # --------------------------------------------------
 
-@app.get("/api/video/jobs/{job_id}")
+@app.get("/api/video/jobs/{job_id}", dependencies=[Depends(verify_internal_key)])
 def get_job_status(job_id: str):
 
     job_dir = _safe_job_dir(job_id)
@@ -442,7 +446,7 @@ def get_job_status(job_id: str):
 # GET VIDEO
 # --------------------------------------------------
 
-@app.get("/api/video/jobs/{job_id}/video")
+@app.get("/api/video/jobs/{job_id}/video", dependencies=[Depends(verify_internal_key)])
 def get_video(job_id: str):
 
     video_path = _safe_job_dir(job_id) / "output.mp4"
@@ -468,7 +472,7 @@ def get_video(job_id: str):
 # EXTRACT TEXT (OCR)
 # --------------------------------------------------
 
-@app.post("/api/extract")
+@app.post("/api/extract", dependencies=[Depends(verify_internal_key)])
 async def extract_text(request: Request, file: UploadFile = File(...)):
     _enforce_rate_limit(request, "extract", max_requests=25, window_seconds=600)
     filename = file.filename or "uploaded_file"

@@ -1,3 +1,5 @@
+import DOMPurify from "dompurify";
+
 function asArray(value) {
   return Array.isArray(value) ? value : [];
 }
@@ -172,10 +174,14 @@ export default function VisualRenderer({ visual }) {
     case "timeline":
       content = <ConceptMap data={data} />;
       break;
-    case "svg":
-      // The python visual engine generates raw SVGs for mathematical accuracy
-      content = <div className="visual-svg" dangerouslySetInnerHTML={{ __html: data.svg }} />;
+    case "svg": {
+      // Sanitize raw SVGs from the visual engine with DOMPurify SVG profile
+      const safeSvg = DOMPurify.sanitize(String(data.svg || ""), {
+        USE_PROFILES: { svg: true, svgFilters: true },
+      });
+      content = <div className="visual-svg" dangerouslySetInnerHTML={{ __html: safeSvg }} />;
       break;
+    }
     default:
       content = <Flowchart data={data} />;
   }

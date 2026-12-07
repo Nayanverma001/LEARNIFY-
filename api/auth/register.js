@@ -20,14 +20,14 @@ export default async function handler(req,res) {
     if(!name||!email||!password) return res.status(400).json({message:"Name, email and password are required"});
     if(name.length>100 || email.length>254) return res.status(400).json({message:"Input exceeds maximum allowed length"});
     if(!EMAIL_RE.test(email)) return res.status(400).json({message:"Enter a valid email address"});
-    if(password.length<6 || password.length>128) return res.status(400).json({message:"Password must be between 6 and 128 characters"});
+    if(password.length<8 || password.length>128) return res.status(400).json({message:"Password must be between 8 and 128 characters"});
 
     await connectDB();
 
     const exists=await User.findOne({email});
     if(exists) return res.status(409).json({message:"Email is already registered"});
 
-    const hash=await bcrypt.hash(password,10);
+    const hash=await bcrypt.hash(password,12);
     let user;
     try {
       user = await User.create({name,email,password:hash});
