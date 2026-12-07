@@ -17,7 +17,7 @@ export default async function deleteAccountHandler(req, res) {
   setCors(res, req);
   if (req.method === "OPTIONS") return res.status(200).end();
   if (req.method !== "DELETE" && req.method !== "POST") {
-    return sendError(res, 405, "Method not allowed");
+    return res.status(405).json({ message: "Method not allowed" });
   }
 
   try {
@@ -62,13 +62,6 @@ export default async function deleteAccountHandler(req, res) {
       message: "Your account and all associated study data have been permanently deleted.",
     });
   } catch (err) {
-    if (err.statusCode) {
-      return sendError(res, err.statusCode, err.message);
-    }
-    if (err.message === "Unauthorized" || err.name === "JsonWebTokenError") {
-      return sendError(res, 401, "Unauthorized");
-    }
-    console.error("Account delete error:", err);
-    return sendError(res, 500, "Failed to delete account");
+    return sendError(res, err);
   }
 }
