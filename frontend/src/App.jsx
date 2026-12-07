@@ -10,6 +10,7 @@ import Lesson from "./pages/Lesson";
 import Tutor from "./pages/Tutor";
 import Quiz from "./pages/Quiz";
 import NotesToVideo from "./pages/NotesToVideo";
+import DesignSystem from "./pages/DesignSystem";
 import ProtectedRoute from "./routes/ProtectedRoute";
 
 export default function App() {
@@ -31,6 +32,7 @@ export default function App() {
           <Route path="/video/:documentId" element={<ProtectedRoute><NotesToVideo /></ProtectedRoute>} />
           <Route path="/notes-to-video" element={<ProtectedRoute><NotesToVideo /></ProtectedRoute>} />
           <Route path="/notes-to-video/:documentId" element={<ProtectedRoute><NotesToVideo /></ProtectedRoute>} />
+          <Route path="/design-system" element={<DesignSystem />} />
         </Routes>
       </main>
     </>

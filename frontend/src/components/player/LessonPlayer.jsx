@@ -16,6 +16,7 @@ import {
   BookOpen,
   AlertTriangle,
 } from "lucide-react";
+import { VisualComponentRenderer } from "../visuals";
 
 function splitSentences(text) {
   return String(text || "")
@@ -368,6 +369,11 @@ export default function LessonPlayer({ script, source = "ai" }) {
                       </div>
                     )}
                     {item.diagram && <BoardDiagram diagram={item.diagram} />}
+                    {item.component && (
+                      <div style={{ marginTop: 10 }}>
+                        <VisualComponentRenderer component={item.component} props={item.props || {}} fallbackText={item.text} />
+                      </div>
+                    )}
                   </div>
                 )}
               </motion.div>
