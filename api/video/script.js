@@ -53,7 +53,8 @@ const sceneSchema = z.object({
       answerIndex: z.number().int().min(0).catch(0),
       explain: z.string().catch(""),
     })
-    .optional(),
+    .nullish()
+    .catch(undefined),
 });
 
 const scriptOutputSchema = z.object({
@@ -127,6 +128,7 @@ export default async function handler(req, res) {
         language,
         level,
         version: 1,
+        source: "ai",
       }).lean();
       if (cached) {
         return res.json({ script: cached, source: "cache" });
@@ -170,18 +172,28 @@ ${materialExcerpt}
 
     let scriptData;
     let source = "ai";
+    let aiError = null;
     try {
       const raw = await generateJSON(prompt);
       const validated = scriptOutputSchema.safeParse(raw);
       if (!validated.success) {
-        throw new Error("Invalid scene script shape from AI.");
+        throw new Error(`Invalid scene script shape from AI: ${validated.error.issues[0]?.message || ""}`);
       }
       scriptData = validated.data;
     } catch (err) {
+      aiError = err.message;
       console.warn("[VideoScript] AI generation failed, using grounded fallback:", err.message);
       if (!offlineFallbackEnabled()) throw err;
       source = "offline";
       scriptData = buildOfflineScript(doc);
+    }
+
+    if (source === "offline") {
+      return res.status(200).json({
+        script: { ...scriptData, source: "offline", aiError },
+        source: "offline",
+        aiError,
+      });
     }
 
     const saved = await VideoScript.findOneAndUpdate(
