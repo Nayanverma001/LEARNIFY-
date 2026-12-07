@@ -13,6 +13,8 @@ import NotesToVideo from "./pages/NotesToVideo";
 import DesignSystem from "./pages/DesignSystem";
 import Review from "./pages/Review";
 import ExamMode from "./pages/ExamMode";
+import DemoLesson from "./pages/DemoLesson";
+import Legal from "./pages/Legal";
 import ProtectedRoute from "./routes/ProtectedRoute";
 
 export default function App() {
@@ -22,6 +24,9 @@ export default function App() {
       <main className="container">
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/demo" element={<DemoLesson />} />
+          <Route path="/privacy" element={<Legal mode="privacy" />} />
+          <Route path="/terms" element={<Legal mode="terms" />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />

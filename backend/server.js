@@ -28,6 +28,7 @@ import {
 import videoScriptHandler from "../api/video/script.js";
 import { getReviewOverview, reviewFlashcard } from "../api/study/flashcards.js";
 import { generateExam, submitExam } from "../api/study/exam.js";
+import deleteAccountHandler from "../api/account/delete.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -223,6 +224,9 @@ app.get("/api/study/flashcards", runHandler(getReviewOverview));
 app.post("/api/study/flashcards/:id/review", runHandler(reviewFlashcard));
 app.post("/api/study/exam/generate", runHandler(generateExam));
 app.post("/api/study/exam/submit", runHandler(submitExam));
+
+// Account deletion
+app.all("/api/account", runHandler(deleteAccountHandler));
 
 // 404 handler
 app.use((req, res) => {
